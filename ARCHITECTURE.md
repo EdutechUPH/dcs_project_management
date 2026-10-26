@@ -142,6 +142,8 @@ The service client is confined to the feedback flow because lecturers are **not*
 
 `src/middleware.ts` guards every page: unauthenticated users go to `/login`; users with a profile but no role go to `/pending-approval`; users with no name go to `/onboarding`; `/admin/users` is Admin-only.
 
+**Approval depends on a profile being born with `role = NULL`.** The `profiles` row is created by a trigger on `auth.users` that lives in Supabase, not in this repo, and until October 2026 it gave every new account `Digital Content Specialist` — so self-registered users skipped approval entirely. `db_schema_signup_approval.sql` enforces the invariant at the table (a `BEFORE INSERT` trigger that nulls `role`), independent of what the auth trigger sends. A role is only ever granted by an Admin's `UPDATE`. Note also that `profiles.id` references `auth.users` without cascade: deleting an auth user fails until its profile row is deleted first.
+
 Its matcher excludes all of `_next` and anything with a static file extension. This is not micro-optimisation — every request reaching the middleware costs a `getUser()` round-trip to the Supabase auth server **plus** a `profiles` query. An earlier matcher let `/_next/webpack-hmr` through, which polls continuously in development, and that exhausted the auth rate limit and started bouncing real page loads to `/login` with a 429.
 
 ---
@@ -251,6 +253,8 @@ Filter dropdowns hold a **draft**; the URL stays the applied truth. Closing a dr
 `components/insight/FilterStatus.tsx` shares the toolbar's state with the content below it. When a refetch is in flight (`isPending`) or a change is uncommitted (`isDirty`), the content blurs and dims and a floating caption says which. The toolbar itself stays outside the veil — **the way out of a stale view must never be behind the blur that announces it** — and the veil force-disables itself under `@media print`.
 
 Render `StaleBanner` **once** per page and `StaleContent` around as many regions as needed.
+
+The toolbar is the **only** caller of `useReportFilterStatus` — it replaces the whole status, so a second caller would overwrite the toolbar's `isDirty`. Anything else that refetches the page (today: `Pagination`) reports through `useReportNavigationPending`, a separate channel that only ORs into `isPending`. A page change on the live site can take seconds; before this, a slow Next click looked like a dead button.
 
 ### Honesty about unknowns
 

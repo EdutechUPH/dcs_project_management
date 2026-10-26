@@ -22,13 +22,20 @@ type Status = {
     willApplyOnClose: boolean;
 };
 
-type FilterStatusValue = Status & { report: (status: Status) => void };
+type FilterStatusValue = Status & {
+    report: (status: Status) => void;
+    /** A refetch started by something other than the toolbar — see useReportNavigationPending. */
+    isNavigating: boolean;
+    reportNavigating: (navigating: boolean) => void;
+};
 
 const FilterStatusContext = createContext<FilterStatusValue>({
     isPending: false,
     isDirty: false,
     willApplyOnClose: false,
     report: () => { },
+    isNavigating: false,
+    reportNavigating: () => { },
 });
 
 export function FilterStatusProvider({ children }: { children: React.ReactNode }) {
@@ -38,9 +45,11 @@ export function FilterStatusProvider({ children }: { children: React.ReactNode }
         willApplyOnClose: false,
     });
 
+    const [isNavigating, setIsNavigating] = useState(false);
+
     const value = useMemo<FilterStatusValue>(
-        () => ({ ...status, report: setStatus }),
-        [status]
+        () => ({ ...status, report: setStatus, isNavigating, reportNavigating: setIsNavigating }),
+        [status, isNavigating]
     );
 
     return <FilterStatusContext.Provider value={value}>{children}</FilterStatusContext.Provider>;
@@ -56,9 +65,28 @@ export function useReportFilterStatus(status: Status) {
     }, [report, isPending, isDirty, willApplyOnClose]);
 }
 
+/**
+ * Called by anything else that refetches the page — pagination, today. A separate channel
+ * rather than a second caller of useReportFilterStatus, because that hook REPLACES the
+ * whole status: two reporters would overwrite each other, and a pager publishing
+ * `isDirty: false` would wipe a filter change the toolbar had not committed yet.
+ *
+ * A no-op outside a FilterStatusProvider, so a component using it still works on a page
+ * with no veil.
+ */
+export function useReportNavigationPending(navigating: boolean) {
+    const { reportNavigating } = useContext(FilterStatusContext);
+
+    useEffect(() => {
+        reportNavigating(navigating);
+        // Unmounting mid-navigation must not leave the page veiled for good.
+        return () => reportNavigating(false);
+    }, [reportNavigating, navigating]);
+}
+
 export function useFilterStatus() {
-    const { isPending, isDirty, willApplyOnClose } = useContext(FilterStatusContext);
-    return { isPending, isDirty, willApplyOnClose };
+    const { isPending, isDirty, willApplyOnClose, isNavigating } = useContext(FilterStatusContext);
+    return { isPending: isPending || isNavigating, isDirty, willApplyOnClose };
 }
 
 /**
