@@ -127,7 +127,24 @@ export default async function AnalyticsPage(props: {
   // means exactly the projects commissioned in 2026/2027. The two pages can therefore
   // report different live counts for the same year, which is correct but worth stating —
   // the scope note under the title does.
-  const yearScope = await getYearScope(supabase);
+  // --- Batch 1: academic year scope + independent filter lists and total count ---
+  const [
+    yearScope,
+    { data: faculties },
+    { data: prodi },
+    { data: lecturers },
+    { data: editors },
+    { count: unfilteredVideoCount },
+  ] = await Promise.all([
+    getYearScope(supabase),
+    supabase.from("faculties").select("id, name, short_name"),
+    supabase.from("prodi").select("id, name"),
+    supabase.from("lecturers").select("id, name"),
+    supabase.from("profiles").select("id, full_name, role"),
+    // The "of N" denominator for the scope note. Mirrors the main query's inner join so
+    // the two counts are comparable, and is head-only so it costs a count, not a payload.
+    supabase.from("videos").select("id, projects!inner(id)", { count: "exact", head: true }),
+  ]);
   const defaultTermIds = yearScope.activeTermIds.map(String);
 
   // Absent means "not chosen yet" → default to the active year. Present-but-empty means
@@ -144,9 +161,25 @@ export default async function AnalyticsPage(props: {
     .from("videos")
     .select(
       `
-      *,
+      id,
+      status,
+      created_at,
+      duration_minutes,
+      duration_seconds,
+      main_editor_id,
+      due_date,
+      delivered_at,
       projects!inner (
-        *,
+        id,
+        created_at,
+        course_name,
+        faculty_id,
+        prodi_id,
+        lecturer_id,
+        term_id,
+        project_type,
+        status,
+        due_date,
         faculties ( id, name, short_name ),
         prodi ( id, name ),
         lecturers ( id, name ),
@@ -180,7 +213,7 @@ export default async function AnalyticsPage(props: {
     return <p>Error loading data.</p>;
   }
 
-  const videos: VideoRow[] = (queryRes.data ?? []) as VideoRow[];
+  const videos: VideoRow[] = (queryRes.data ?? []) as unknown as VideoRow[];
 
   // --- Team Tab Data ---
   // Use all videos that have a main_editor assigned — main_editor_id is set manually
@@ -189,12 +222,22 @@ export default async function AnalyticsPage(props: {
 
   const completedVideos = videos.filter((v) => v.status === "Done");
 
-  // --- Feedback / Revision Logs (scoped to the videos already in view) ---
+  // --- Batch 3: Feedback/revision logs + deadline renegotiations in parallel ---
   const videoIds = videos.map(v => v.id).filter((id): id is number => id != null);
-  const revisionLogsResult = videoIds.length > 0
-    ? await supabase.from("video_feedback_log").select("video_id, status_context, created_at").in("video_id", videoIds)
-    : { data: [] as { video_id: number; status_context: string | null; created_at: string | null }[] };
+  const projectIdsInScope = Array.from(
+    new Set(videos.map(v => v.projects?.id).filter((id): id is number => id != null))
+  );
+  const [revisionLogsResult, deadlineChangesResult] = await Promise.all([
+    videoIds.length > 0
+      ? supabase.from("video_feedback_log").select("video_id, status_context, created_at").in("video_id", videoIds)
+      : Promise.resolve({ data: [] as { video_id: number; status_context: string | null; created_at: string | null }[] }),
+    projectIdsInScope.length > 0
+      ? supabase.from("due_date_changes").select("id", { count: "exact", head: true }).in("project_id", projectIdsInScope)
+      : Promise.resolve({ count: 0 }),
+  ]);
   const revisionLogs = revisionLogsResult.data ?? [];
+  // The table may not exist yet (migration not run) — treat that as "nothing recorded".
+  const deadlineChanges = deadlineChangesResult.count ?? 0;
 
   // Latest approval per video. This is the only real per-video completion timestamp the schema has —
   // written both when the team marks a video Done and when the lecturer approves it. Used for the
@@ -476,17 +519,6 @@ export default async function AnalyticsPage(props: {
 
   const onTimeData = Object.values(onTimeMap);
 
-  // Deadline renegotiations across the projects currently in scope. The table lives behind the same
-  // filters as everything else, so scope this to the projects we actually loaded.
-  const projectIdsInScope = Array.from(
-    new Set(videos.map(v => v.projects?.id).filter((id): id is number => id != null))
-  );
-  const deadlineChangesResult = projectIdsInScope.length > 0
-    ? await supabase.from("due_date_changes").select("id", { count: "exact", head: true }).in("project_id", projectIdsInScope)
-    : { count: 0 };
-  // The table may not exist yet (migration not run) — treat that as "nothing recorded".
-  const deadlineChanges = deadlineChangesResult.count ?? 0;
-
   // --- Feedback Analysis Data ---
   const satisfactionTrendMap: Record<string, { date: string; sum: number; count: number; sortKey: number }> = {};
   const categoryScores = {
@@ -626,24 +658,6 @@ export default async function AnalyticsPage(props: {
     completion_sparkline: trendData.slice(-12).map(t => t.count),
   };
 
-  const [
-    { data: faculties },
-    { data: prodi },
-    { data: lecturers },
-    { data: terms },
-    { data: editors },
-    { count: unfilteredVideoCount },
-  ] = await Promise.all([
-    supabase.from("faculties").select("id, name, short_name"),
-    supabase.from("prodi").select("id, name"),
-    supabase.from("lecturers").select("id, name"),
-    supabase.from("terms").select("id, name, academic_year_id"),
-    supabase.from("profiles").select("id, full_name, role"),
-    // The "of N" denominator for the scope note. Mirrors the main query's inner join so
-    // the two counts are comparable, and is head-only so it costs a count, not a payload.
-    supabase.from("videos").select("id, projects!inner(id)", { count: "exact", head: true }),
-  ]);
-
   const totalVideoCount = unfilteredVideoCount ?? videos.length;
   // The active-year default is a scope, not a user filter: flagging it as "Filtered" would
   // cry wolf on every first visit and devalue the badge where it matters. The scope note
@@ -659,8 +673,7 @@ export default async function AnalyticsPage(props: {
   // Terms nest under their academic year in the dropdown, so picking a whole year is one
   // click on its heading. The active year sorts first — it is the one being reported on.
   const yearById = new Map(yearScope.years.map(y => [y.id, y]));
-  const termOptions = ((terms ?? []) as { id: number; name: string; academic_year_id: number | null }[])
-    .map(term => {
+  const termOptions = yearScope.terms.map(term => {
       const year = term.academic_year_id != null ? yearById.get(term.academic_year_id) : undefined;
       return {
         value: String(term.id),

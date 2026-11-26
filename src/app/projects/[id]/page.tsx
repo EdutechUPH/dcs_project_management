@@ -20,9 +20,6 @@ export default async function ProjectDetailPage({ params }: { params: Promise<{ 
     notFound();
   }
 
-  const { data: { user } } = await supabase.auth.getUser();
-  const { data: userProfile } = user ? await supabase.from('profiles').select('role').eq('id', user.id).single() : { data: null };
-
   const projectPromise = supabase
     .from('projects')
     .select(`
@@ -42,41 +39,55 @@ export default async function ProjectDetailPage({ params }: { params: Promise<{ 
   const termsPromise = supabase.from('terms').select('*');
   const facultiesPromise = supabase.from('faculties').select('*');
   const prodiPromise = supabase.from('prodi').select('*');
-  
-  // Custom workload query bypassing outdated RPC
-  const workloadPromise = supabase.from('profiles').select(`
-    full_name,
-    project_assignments (
-      projects ( status, videos ( status ) )
-    )
-  `);
+
+  // Only active projects contribute to active-video counts in the assignment dropdown,
+  // avoiding a full historical scan of completed/parked projects and a duplicate profiles query.
+  const activeWorkloadPromise = supabase
+    .from('projects')
+    .select('status, project_assignments(profile_id), videos(status)')
+    .or('status.is.null,status.not.in.(Done,Pending,Cancelled)');
 
   const [
+    { data: { user } },
     { data: project, error },
     { data: profiles },
     { data: terms },
     { data: faculties },
     { data: prodi },
-    { data: rawWorkloadData }
+    { data: activeProjectsData },
   ] = await Promise.all([
+    supabase.auth.getUser(),
     projectPromise,
     profilesPromise,
     termsPromise,
     facultiesPromise,
     prodiPromise,
-    workloadPromise
+    activeWorkloadPromise,
   ]);
 
-  const workloadData = (rawWorkloadData || []).map((p: any) => {
-    let activeVideos = 0;
-    p.project_assignments?.forEach((a: any) => {
-      const proj = a.projects;
-      if (proj && !['Done', 'Pending', 'Cancelled'].includes(proj.status || 'Active')) {
-        activeVideos += proj.videos?.filter((v: any) => v.status !== 'Done').length || 0;
-      }
-    });
-    return { member_name: p.full_name, active_videos: activeVideos };
-  });
+  const userProfile = user ? profiles?.find((p) => p.id === user.id) ?? null : null;
+
+  const activeVideosByProfile = new Map<string, number>();
+  for (const proj of (activeProjectsData ?? []) as {
+    status: string | null;
+    project_assignments: { profile_id: string }[] | null;
+    videos: { status: string }[] | null;
+  }[]) {
+    if (['Done', 'Pending', 'Cancelled'].includes(proj.status || 'Active')) continue;
+    const activeVideos = (proj.videos ?? []).filter((v) => v.status !== 'Done').length;
+    if (activeVideos === 0) continue;
+    for (const assignment of proj.project_assignments ?? []) {
+      activeVideosByProfile.set(
+        assignment.profile_id,
+        (activeVideosByProfile.get(assignment.profile_id) ?? 0) + activeVideos,
+      );
+    }
+  }
+
+  const workloadData = (profiles ?? []).map((p) => ({
+    member_name: p.full_name,
+    active_videos: activeVideosByProfile.get(p.id) ?? 0,
+  }));
 
   if (error || !project) {
     console.error("Error fetching project details:", error);

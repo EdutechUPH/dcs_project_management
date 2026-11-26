@@ -2,7 +2,7 @@
 
 import Link from "next/link"
 import { usePathname } from "next/navigation"
-import { useState, useEffect } from "react"
+import { useState, useEffect, useMemo } from "react"
 import { cn } from "@/lib/utils"
 import { LogOut, PlusCircle } from "lucide-react"
 // The list lives in lib/nav so the mobile header can name the page the sidebar links to,
@@ -15,7 +15,7 @@ import { useRouter } from "next/navigation"
 export function Sidebar({ mobile = false }: { mobile?: boolean }) {
     const pathname = usePathname()
     const router = useRouter()
-    const supabase = createClient()
+    const supabase = useMemo(() => createClient(), [])
     const [role, setRole] = useState<string | null>(null);
     const [userName, setUserName] = useState<string | null>(null);
 

@@ -292,7 +292,7 @@ Three pages were rebuilt on the shared layer (`/`, `/analytics`, `/reports`). Fo
 
 **`/workload`** — drops everyone with no ongoing projects, so the one question it exists to answer ("who has room?") is unanswerable. `feedback_submission` is absent from its query, so it cannot apply the completion rule and genuinely disagrees with the dashboard. Private role-colour map, two private date implementations, and a project with zero videos is permanently "ongoing".
 
-**`/projects/[id]`** — no status, deadline, progress or breadcrumb in the header; always links back to `/` regardless of where you came from. The effective deadline and `delivered_at` are fetched and never rendered. `due_date_changes` is written on every reschedule and its rows are read nowhere. A failed save closes the form and toasts "Project details saved". Every page load runs a whole-table query across all profiles × assignments × projects × videos to populate one dropdown hint.
+**`/projects/[id]`** — no status, deadline, progress or breadcrumb in the header; always links back to `/` regardless of where you came from. The effective deadline and `delivered_at` are fetched and never rendered. `due_date_changes` is written on every reschedule and its rows are read nowhere. A failed save closes the form and toasts "Project details saved".
 
 **`/admin`** — no adoption of the shared layer at all. `AdminSidebar` is a fixed 256px `flex-shrink-0` aside with no responsive treatment, inside a second `flex h-screen` nested in the app shell: on a 375px phone that leaves roughly 7px of content width, plus two nested scrollers. The landing page shows no counts. Pending approvals are a corner badge whose card description is identical whether nobody or twelve people are waiting.
 

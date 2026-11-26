@@ -77,23 +77,33 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
   // to null, so the raw param is what decides.
   const termParamAbsent = resolvedSearchParams.term === undefined;
 
-  // --- STATS QUERY: respects active dropdown filters (faculty, term, team member) ---
-  // For team member, first resolve project IDs via the assignments table
-  let statsTeamMemberIds: number[] | null = null;
-  if (memberIds) {
-    const { data: assignments } = await supabase
-      .from('project_assignments')
-      .select('project_id')
-      .in('profile_id', memberIds);
-    statsTeamMemberIds = (assignments || []).map(a => a.project_id as number);
-  }
+  // --- BATCH 1: independent reads run in parallel (stats, year scope, filter options) ---
+  // `allStatsData` is fetched unfiltered and narrowed in memory, because the toolbar needs
+  // BOTH numbers: the filtered count and the unfiltered total behind "12 of 40 in this tab".
+  // `yearScope` also carries `terms`, avoiding a duplicate `terms` query.
+  const [
+    assignmentsResult,
+    { data: allStatsData },
+    yearScope,
+    { data: faculties },
+    { data: profiles },
+    { data: lecturers },
+  ] = await Promise.all([
+    memberIds
+      ? supabase.from('project_assignments').select('project_id').in('profile_id', memberIds)
+      : Promise.resolve({ data: null }),
+    supabase
+      .from('projects')
+      .select('id, course_name, due_date, status, faculty_id, term_id, lecturer_id, videos(status, main_editor_id, title, delivered_at), project_assignments(role), feedback_submission(submitted_at)'),
+    getYearScope(supabase),
+    supabase.from('faculties').select('id, name'),
+    supabase.from('profiles').select('id, full_name, role'),
+    supabase.from('lecturers').select('id, name'),
+  ]);
 
-  // Fetched unfiltered and narrowed in memory, because the toolbar needs BOTH numbers:
-  // the filtered count and the unfiltered total behind "12 of 40 in this tab". Two round
-  // trips for that would be wasteful at this table's size.
-  const { data: allStatsData } = await supabase
-    .from('projects')
-    .select('id, course_name, due_date, status, faculty_id, term_id, lecturer_id, videos(status, main_editor_id, title, delivered_at), project_assignments(role), feedback_submission(submitted_at)');
+  const statsTeamMemberIds: number[] | null = memberIds
+    ? (assignmentsResult.data || []).map(a => a.project_id as number)
+    : null;
 
   // Function to determine if a project is considered completed
   const isCompleted = (p: StatsProject) => {
@@ -132,7 +142,6 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
   // a decision somebody still owes; it does not expire because a year rolled over.
   //
   // An explicit term filter overrides all of it; see shouldScopeToYear.
-  const yearScope = await getYearScope(supabase);
   // Scope only when nobody has expressed a term preference at all. An empty term param
   // is a preference: "every year".
   const scopingToYear = yearScope.active != null && termParamAbsent;
@@ -335,16 +344,13 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
   // other project, which is the opposite of what a dashboard is for: the list is the work,
   // and a summary tile should not be able to take most of it away. The cards summarise;
   // the tabs and the filter bar are what narrow.
-  if (validProjectIds.length > 0) {
-    query = query.in('id', validProjectIds);
-  } else {
-    query = query.eq('id', -1);
-  }
-
-  // Apply Range for Pagination
-  const { data: projects, error, count } = await query
-    .order('due_date', { ascending: true })
-    .range(from, to);
+  // Skip the paginated round trip entirely when no projects match the active tab/filters.
+  const { data: projects, error, count } = validProjectIds.length > 0
+    ? await query
+      .in('id', validProjectIds)
+      .order('due_date', { ascending: true })
+      .range(from, to)
+    : { data: [], error: null, count: 0 };
 
   const totalPages = Math.ceil((count || 0) / itemsPerPage);
 
@@ -356,17 +362,11 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
     outOfYearTerm: scopingToYear ? outOfYearTerm({ term_id: p.term_id }, yearScope) : null,
   }));
 
-  // Fetch filter options
-  const { data: faculties } = await supabase.from('faculties').select('id, name');
-  const { data: terms } = await supabase.from('terms').select('id, name, academic_year_id');
-  const { data: profiles } = await supabase.from('profiles').select('id, full_name, role');
-  const { data: lecturers } = await supabase.from('lecturers').select('id, name');
-
   // Terms nest under their academic year in the dropdown, so picking a whole year is one
   // click on its heading rather than knowing which three codes belong to it. The active
   // year sorts first; the rest run newest to oldest.
   const yearById = new Map(yearScope.years.map(y => [y.id, y]));
-  const termOptions = (terms ?? []).map(t => {
+  const termOptions = yearScope.terms.map(t => {
     const year = t.academic_year_id != null ? yearById.get(t.academic_year_id) : undefined;
     return {
       value: String(t.id),

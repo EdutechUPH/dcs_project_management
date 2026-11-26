@@ -27,36 +27,46 @@ export default async function ReportsPage({
     const supabase = await createClient();
     const resolved = await searchParams;
 
-    const { data: { user } } = await supabase.auth.getUser();
-    if (!user) redirect('/login');
-
-    const [{ data: terms }, { data: profiles }, yearScope] = await Promise.all([
-        supabase.from('terms').select('id, name, academic_year_id').order('name'),
-        supabase.from('profiles').select('id, full_name, role').order('full_name'),
-        getYearScope(supabase),
-    ]);
-
     // Default to the active year's terms, matching the dashboard and analytics. An empty
     // param means the reader cleared it — the same absent-versus-empty rule used elsewhere.
     const termParam = resolved.terms;
-    const selectedTermIds = termParam === undefined
-        ? yearScope.activeTermIds
-        : termParam.split(',').map(Number).filter(n => !Number.isNaN(n));
+    const explicitTermIds = termParam !== undefined
+        ? termParam.split(',').map(Number).filter(n => !Number.isNaN(n))
+        : null;
 
-    const selectedTerms = (terms ?? []).filter(t => selectedTermIds.includes(t.id));
+    const fetchProjectsForTerms = (termIds: number[]) =>
+        termIds.length > 0
+            ? supabase
+                .from('projects')
+                .select(`
+                    id, course_name, status, due_date, term_id, faculty_id,
+                    faculties ( name ), prodi ( name ), lecturers ( name ), terms ( name ),
+                    videos ( * ),
+                    project_assignments ( profile_id, role ),
+                    feedback_submission ( * )
+                `)
+                .in('term_id', termIds)
+            : Promise.resolve({ data: [] });
 
-    const { data: projectRows } = selectedTermIds.length > 0
-        ? await supabase
-            .from('projects')
-            .select(`
-                id, course_name, status, due_date, term_id, faculty_id,
-                faculties ( name ), prodi ( name ), lecturers ( name ), terms ( name ),
-                videos ( * ),
-                project_assignments ( profile_id, role ),
-                feedback_submission ( * )
-            `)
-            .in('term_id', selectedTermIds)
-        : { data: [] };
+    const [
+        { data: { user } },
+        { data: profiles },
+        yearScope,
+        explicitProjectsResult,
+    ] = await Promise.all([
+        supabase.auth.getUser(),
+        supabase.from('profiles').select('id, full_name, role').order('full_name'),
+        getYearScope(supabase),
+        explicitTermIds !== null ? fetchProjectsForTerms(explicitTermIds) : Promise.resolve(null),
+    ]);
+
+    if (!user) redirect('/login');
+
+    const terms = [...yearScope.terms].sort((a, b) => a.name.localeCompare(b.name));
+    const selectedTermIds = explicitTermIds ?? yearScope.activeTermIds;
+    const selectedTerms = terms.filter(t => selectedTermIds.includes(t.id));
+
+    const { data: projectRows } = explicitProjectsResult ?? await fetchProjectsForTerms(selectedTermIds);
 
     const projects = (projectRows ?? []) as unknown as MetricProject[];
 

@@ -28,6 +28,12 @@ export interface AcademicYear {
   is_active: boolean;
 }
 
+export interface ScopedTerm {
+  id: number;
+  name: string;
+  academic_year_id: number | null;
+}
+
 export interface YearScope {
   /**
    * The active year, or null when `db_schema_academic_years.sql` has not been run yet
@@ -36,6 +42,8 @@ export interface YearScope {
    */
   active: AcademicYear | null;
   years: AcademicYear[];
+  /** All terms fetched while resolving the scope, so callers don't re-query `terms`. */
+  terms: ScopedTerm[];
   /** Term ids owned by the active year. Empty when `active` is null. */
   activeTermIds: number[];
   /** Term ids owned by any year before the active one — the carry-over universe. */
@@ -59,6 +67,7 @@ export interface YearScope {
 export const NO_YEAR_SCOPE: YearScope = {
   active: null,
   years: [],
+  terms: [],
   activeTermIds: [],
   earlierTermIds: [],
   laterTermIds: [],
@@ -122,7 +131,7 @@ export async function getYearScope(
   }
 
   return {
-    active, years: allYears,
+    active, years: allYears, terms: termRows,
     activeTermIds, earlierTermIds, laterTermIds,
     termYearName, termName,
   };

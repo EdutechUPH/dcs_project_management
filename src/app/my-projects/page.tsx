@@ -1,7 +1,7 @@
 // src/app/my-projects/page.tsx
 import { createClient } from '@/lib/supabase/server';
 import { redirect } from 'next/navigation';
-import { type Project, type Video } from '@/lib/types';
+import { type Project } from '@/lib/types';
 import { DataTable } from '@/app/projects/data-table/data-table';
 import { columns } from '@/app/projects/data-table/columns';
 
@@ -28,28 +28,30 @@ export default async function MyProjectsPage() {
 
   const projectIds = assignments.map(a => a.project_id);
 
-  // 2. Fetch full project details for those IDs
-  const { data: projects, error } = await supabase
-    .from('projects')
-    .select(`
-      *, created_at, due_date, lecturers(name), prodi(name), videos(*, profiles(full_name)), 
-      project_assignments(*, profiles(full_name)), 
-      feedback_submission(submitted_at)
-    `)
-    .in('id', projectIds)
-    .order('due_date', { ascending: true });
+  // 2. Fetch full project details for those IDs (skip round trip if none assigned)
+  const { data: projects, error } = projectIds.length > 0
+    ? await supabase
+      .from('projects')
+      .select(`
+        *, created_at, due_date, lecturers(name), prodi(name), videos(*, profiles(full_name)), 
+        project_assignments(*, profiles(full_name)), 
+        feedback_submission(submitted_at)
+      `)
+      .in('id', projectIds)
+      .order('due_date', { ascending: true })
+    : { data: [], error: null };
 
   if (error) {
     console.error("My Projects fetch error:", error);
     return <p>Error fetching your projects: {error.message}</p>;
   }
 
-  const isCompleted = (p: any) => {
+  const isCompleted = (p: Project) => {
     const fb = Array.isArray(p.feedback_submission) ? p.feedback_submission[0] : p.feedback_submission;
     return p.status === 'Done' || !!(fb && fb.submitted_at);
   };
 
-  const isActiveStatus = (p: any) => {
+  const isActiveStatus = (p: Project) => {
     if (isCompleted(p)) return false;
     return !['Pending', 'Cancelled'].includes(p.status || 'Active');
   };

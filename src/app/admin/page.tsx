@@ -17,26 +17,27 @@ type AdminSection = {
 export default async function AdminPage() {
     const supabase = await createClient();
 
-    // Get current user role
-    const { data: { user } } = await supabase.auth.getUser();
-    const { data: profile } = await supabase.from('profiles').select('role').eq('id', user?.id).single();
-    const userRole = profile?.role;
+    // Fetch user, all staff roles (for current role + pending count), and active year in parallel.
+    const [
+        { data: { user } },
+        { data: profiles },
+        { data: activeYear },
+    ] = await Promise.all([
+        supabase.auth.getUser(),
+        supabase.from('profiles').select('id, role'),
+        // The active year decides what every scoped page reports on, so it belongs on the
+        // landing card rather than only inside the year screen. `data` is null when the
+        // migration has not been applied, which reads the same as "no year active" — in both
+        // cases the app is showing all-time figures and the admin should know.
+        supabase
+            .from('academic_years')
+            .select('name')
+            .eq('is_active', true)
+            .maybeSingle(),
+    ]);
 
-    // Get Pending Users Count (role is null)
-    const { count: pendingCount } = await supabase
-        .from('profiles')
-        .select('*', { count: 'exact', head: true })
-        .is('role', null);
-
-    // The active year decides what every scoped page reports on, so it belongs on the
-    // landing card rather than only inside the year screen. `data` is null when the
-    // migration has not been applied, which reads the same as "no year active" — in both
-    // cases the app is showing all-time figures and the admin should know.
-    const { data: activeYear } = await supabase
-        .from('academic_years')
-        .select('name')
-        .eq('is_active', true)
-        .maybeSingle();
+    const userRole = profiles?.find((p) => p.id === user?.id)?.role;
+    const pendingCount = (profiles ?? []).filter((p) => !p.role).length;
 
     const adminSections: AdminSection[] = [
         {

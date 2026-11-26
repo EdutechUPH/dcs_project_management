@@ -17,30 +17,34 @@ export default async function WorkloadPage({
   const supabase = await createClient();
   const resolved = await searchParams;
 
-  const { data: { user } } = await supabase.auth.getUser();
-  if (!user) {
-    redirect('/login');
-  }
-
-  const [{ data: profiles, error }, yearScope] = await Promise.all([
+  const [{ data: { user } }, { data: profiles, error }, yearScope] = await Promise.all([
+    supabase.auth.getUser(),
     supabase
       .from('profiles')
       .select(`
-        *,
+        id,
+        full_name,
+        role,
         project_assignments (
           id,
           role,
           created_at,
           projects (
-            *,
-            lecturers ( name ),
-            videos ( * )
+            id,
+            course_name,
+            status,
+            term_id,
+            videos ( id, title, status )
           )
         )
       `)
       .order('full_name'),
     getYearScope(supabase),
   ]);
+
+  if (!user) {
+    redirect('/login');
+  }
 
   if (error) {
     console.error("Error fetching workload page data:", error);
@@ -80,7 +84,7 @@ export default async function WorkloadPage({
   const usingDefaultScope = !showingAllYears && !pickedYear && yearScope.active != null;
 
   // Process the data to only include members with ongoing projects
-  const workloadData = (profiles as Profile[])?.map(profile => {
+  const workloadData = (profiles as unknown as Profile[])?.map(profile => {
     const ongoingProjects = (profile.project_assignments ?? [])
       // ✅ type guard ensures projects is not undefined
       .filter(

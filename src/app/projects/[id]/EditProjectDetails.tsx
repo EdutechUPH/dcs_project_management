@@ -8,7 +8,6 @@ import ConfirmationModal from '@/components/ConfirmationModal';
 import { useActionState } from 'react';
 import { type Project as ProjectType, type LecturerOption } from '@/lib/types';
 import { toast } from "sonner";
-import Link from 'next/link';
 import { ExternalLink } from 'lucide-react';
 
 type MasterLists = {
@@ -57,18 +56,23 @@ export default function EditProjectDetails({ project, masterLists, userRole }: E
   }, [selectedFaculty, masterLists.prodi]);
 
   useEffect(() => {
+    if (!isEditing) return;
+    let cancelled = false;
     async function fetchLecturers() {
       if (selectedFaculty) {
         setIsLoadingLecturers(true);
         const lecturersData = await getLecturersByFaculty(parseInt(selectedFaculty));
-        setFilteredLecturers(lecturersData);
-        setIsLoadingLecturers(false);
+        if (!cancelled) {
+          setFilteredLecturers(lecturersData);
+          setIsLoadingLecturers(false);
+        }
       } else {
         setFilteredLecturers([]);
       }
     }
     fetchLecturers();
-  }, [selectedFaculty]);
+    return () => { cancelled = true; };
+  }, [selectedFaculty, isEditing]);
 
   const updateDetailsWithId = updateProjectDetails.bind(null, project.id);
   const [deleteState, deleteAction] = useActionState(deleteProject, { error: null });
@@ -133,7 +137,7 @@ export default function EditProjectDetails({ project, masterLists, userRole }: E
                 <label className="text-xs font-medium text-gray-500 whitespace-nowrap">Project Status</label>
                 <select
                   value={project.status || 'Active'}
-                  onChange={(e) => handleStatusChange(e.target.value as any)}
+                  onChange={(e) => handleStatusChange(e.target.value as 'Active' | 'Done' | 'Pending' | 'Cancelled')}
                   disabled={isPendingStatus}
                   className={`px-3 py-1.5 rounded-md text-sm font-medium transition-colors border outline-none
                     ${project.status === 'Done' ? 'bg-green-50 text-green-700 border-green-200 focus:border-green-400'
@@ -261,7 +265,7 @@ export default function EditProjectDetails({ project, masterLists, userRole }: E
             <label className="text-xs font-medium text-gray-500 whitespace-nowrap">Project Status</label>
             <select
               value={project.status || 'Active'}
-              onChange={(e) => handleStatusChange(e.target.value as any)}
+              onChange={(e) => handleStatusChange(e.target.value as 'Active' | 'Done' | 'Pending' | 'Cancelled')}
               disabled={isPendingStatus}
               className={`px-3 py-1.5 rounded-md text-sm font-medium transition-colors border outline-none
                 ${project.status === 'Done' ? 'bg-green-50 text-green-700 border-green-200 focus:border-green-400'
