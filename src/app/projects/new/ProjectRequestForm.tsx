@@ -37,14 +37,12 @@ import { type Option, type ProdiOption, type LecturerOption } from '@/lib/types'
 import { MAIN_EDITOR_ROLE, PROJECT_ROLES, type ProjectRole } from '@/lib/constants';
 import {
   CATEGORY_CONFIGS,
-  DESIGN_OUTPUT_MEDIA,
   SERVICE_AUTO_ROLE_RULES,
   WORK_SERVICE_VALUES,
   getCategoryConfig,
   resolveUniqueAutoRoleOwners,
   roleGroupsForCategory,
   shouldShowVideosFor,
-  type DesignOutputMedium,
   type ProjectCategory,
   type WorkService,
 } from '@/lib/project-categories';
@@ -186,13 +184,10 @@ export default function ProjectRequestForm({
   const [showVideosForDesign, setShowVideosForDesign] = useState(false);
   const prevCourseNameRef = useRef('');
 
-  // Graphic Design details (shown when Category = Graphic Design or Graphic Design service is active)
+  // Graphic Design details (shown right beneath Category & Services when Graphic Design is active)
   const [selectedDesignTypes, setSelectedDesignTypes] = useState<string[]>([]);
-  const [designOutputMedium, setDesignOutputMedium] = useState<DesignOutputMedium | ''>('Digital');
-  const [designDimensions, setDesignDimensions] = useState('');
   const [designDeliverableCount, setDesignDeliverableCount] = useState<string>('1');
   const [designTargetChannel, setDesignTargetChannel] = useState('');
-  const [designReferenceUrl, setDesignReferenceUrl] = useState('');
   const [designCopyNotes, setDesignCopyNotes] = useState('');
 
   const toggleDesignType = (name: string) => {
@@ -705,6 +700,157 @@ export default function ProjectRequestForm({
             </div>
           </FormSectionCard>
 
+          {/* 1b. Graphic Design Details (placed right under Project Category & Services so users specify design types immediately) */}
+          {isGraphicDesignActive && (
+            <FormSectionCard
+              icon={<Palette className="h-5 w-5" />}
+              title="Graphic Design"
+              description="Choose the design types and add any brief details for the graphic designer."
+              accent="violet"
+              badge={category === 'Graphic Design' ? 'Deliverables' : 'Optional details'}
+            >
+              {selectedDesignTypes.map(t => (
+                <input key={t} type="hidden" name="design_types" value={t} />
+              ))}
+
+              <div className="space-y-5">
+                {/* Admin-editable Graphic Design subcategories */}
+                <div>
+                  <FieldLabel hint="(select all that apply)">Design Type</FieldLabel>
+                  <div className="mt-2.5 grid grid-cols-1 gap-2.5 sm:grid-cols-2 xl:grid-cols-3">
+                    {designTypes.map(typeName => {
+                      const active = selectedDesignTypes.includes(typeName);
+                      return (
+                        <button
+                          key={typeName}
+                          type="button"
+                          onClick={() => toggleDesignType(typeName)}
+                          aria-pressed={active}
+                          className={cn(
+                            'flex w-full cursor-pointer items-center gap-2.5 rounded-xl border px-3.5 py-2.5 text-left text-sm font-medium transition-all',
+                            active
+                              ? 'border-[var(--brand)] bg-[var(--brand-soft)] text-[color:var(--brand-ink)] shadow-2xs ring-1 ring-[var(--brand-ring)]'
+                              : 'border-slate-300/90 bg-slate-50/40 text-slate-700 hover:border-slate-400 hover:bg-white hover:text-slate-900',
+                          )}
+                        >
+                          <span
+                            className={cn(
+                              'flex h-4.5 w-4.5 shrink-0 items-center justify-center rounded-[5px] border transition-colors',
+                              active
+                                ? 'border-[var(--brand)] bg-[var(--brand)] text-white'
+                                : 'border-slate-300 bg-white',
+                            )}
+                          >
+                            {active && <Check className="h-3 w-3" strokeWidth={3} />}
+                          </span>
+                          <span className="truncate">{typeName}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* Platform / Placement (cols 1–2) + Designs / Variants stepper (col 3) — aligned to the 3-column grid above */}
+                <div className="grid grid-cols-1 gap-4 border-t border-slate-200/80 pt-5 sm:grid-cols-3">
+                  <div className="sm:col-span-2">
+                    <FieldLabel htmlFor="design_target_channel" hint="(optional)">
+                      Platform / Placement
+                    </FieldLabel>
+                    <input
+                      type="text"
+                      name="design_target_channel"
+                      id="design_target_channel"
+                      value={designTargetChannel}
+                      onChange={e => setDesignTargetChannel(e.target.value)}
+                      placeholder="e.g. Instagram, Email Newsletter, Campus TV"
+                      className={cn(FIELD_INPUT_CLASS, 'mt-2')}
+                    />
+                  </div>
+
+                  <div>
+                    <FieldLabel htmlFor="design_deliverable_count" hint="(optional)">
+                      Designs / Variants
+                    </FieldLabel>
+                    <div className="mt-2 flex h-11 w-full items-center overflow-hidden rounded-lg border border-slate-300 bg-slate-50/60 shadow-2xs transition-colors focus-within:border-[var(--brand)] focus-within:bg-white focus-within:ring-2 focus-within:ring-[var(--brand-ring)]">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setDesignDeliverableCount(prev =>
+                            String(Math.max(1, (parseInt(prev, 10) || 1) - 1)),
+                          )
+                        }
+                        disabled={(parseInt(designDeliverableCount, 10) || 1) <= 1}
+                        aria-label="Decrease design count"
+                        className="flex h-full w-11 shrink-0 cursor-pointer items-center justify-center text-slate-600 transition-colors hover:bg-slate-100 hover:text-slate-900 disabled:cursor-not-allowed disabled:opacity-40"
+                      >
+                        <Minus className="h-4 w-4" />
+                      </button>
+                      <input
+                        type="text"
+                        inputMode="numeric"
+                        pattern="[0-9]*"
+                        name="design_deliverable_count"
+                        id="design_deliverable_count"
+                        value={designDeliverableCount}
+                        onChange={e => {
+                          const v = e.target.value.replace(/[^0-9]/g, '');
+                          setDesignDeliverableCount(v);
+                        }}
+                        placeholder="1"
+                        className="h-full min-w-0 flex-1 border-x border-slate-300 bg-white text-center text-[15px] font-semibold tabular-nums text-slate-900 focus:outline-none"
+                      />
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setDesignDeliverableCount(prev =>
+                            String(Math.min(100, (parseInt(prev, 10) || 0) + 1)),
+                          )
+                        }
+                        aria-label="Increase design count"
+                        className="flex h-full w-11 shrink-0 cursor-pointer items-center justify-center text-slate-600 transition-colors hover:bg-slate-100 hover:text-slate-900"
+                      >
+                        <Plus className="h-4 w-4" />
+                      </button>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Design Brief / Copy */}
+                <div>
+                  <FieldLabel htmlFor="design_copy_notes" hint="(optional)">
+                    Key Text / Design Brief
+                  </FieldLabel>
+                  <textarea
+                    name="design_copy_notes"
+                    id="design_copy_notes"
+                    rows={3}
+                    value={designCopyNotes}
+                    onChange={e => setDesignCopyNotes(e.target.value)}
+                    placeholder="Headline, date/venue copy, QR link, logos to include, or visual direction…"
+                    className={cn(FIELD_INPUT_CLASS, 'mt-2 resize-y')}
+                  />
+                </div>
+
+                {!showVideosCard && (
+                  <div className="flex items-center justify-between border-t border-slate-200/80 pt-4 text-xs text-slate-500">
+                    <span>No video files needed for this Graphic Design request.</span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShowVideosForDesign(true);
+                        setVideoCount(1);
+                      }}
+                      className="inline-flex cursor-pointer items-center gap-1 font-semibold text-[color:var(--brand-ink)] hover:underline"
+                    >
+                      <Plus className="h-3.5 w-3.5" />
+                      Also add videos
+                    </button>
+                  </div>
+                )}
+              </div>
+            </FormSectionCard>
+          )}
+
           {/* 2. Details & Schedule */}
           <FormSectionCard
             icon={<Clapperboard className="h-5 w-5" />}
@@ -1134,193 +1280,6 @@ export default function ProjectRequestForm({
               )}
             </div>
           </FormSectionCard>
-
-          {/* 4a. Graphic Design Details (replaces Videos when Graphic Design is chosen, or sits alongside Videos for multi-service projects like Podcast) */}
-          {isGraphicDesignActive && (
-            <FormSectionCard
-              icon={<Palette className="h-5 w-5" />}
-              title="Graphic Design"
-              description="Specify the design types, format, and brief details for the graphic designer."
-              accent="violet"
-              badge={category === 'Graphic Design' ? 'Deliverables' : 'Optional details'}
-            >
-              {selectedDesignTypes.map(t => (
-                <input key={t} type="hidden" name="design_types" value={t} />
-              ))}
-              <input type="hidden" name="design_output_medium" value={designOutputMedium} />
-
-              <div className="space-y-5">
-                {/* Admin-editable Graphic Design subcategories */}
-                <div>
-                  <FieldLabel hint="(select all that apply)">Design Type</FieldLabel>
-                  <div className="mt-2.5 grid grid-cols-1 gap-2.5 sm:grid-cols-2 xl:grid-cols-3">
-                    {designTypes.map(typeName => {
-                      const active = selectedDesignTypes.includes(typeName);
-                      return (
-                        <button
-                          key={typeName}
-                          type="button"
-                          onClick={() => toggleDesignType(typeName)}
-                          aria-pressed={active}
-                          className={cn(
-                            'flex w-full cursor-pointer items-center gap-2.5 rounded-xl border px-3.5 py-2.5 text-left text-sm font-medium transition-all',
-                            active
-                              ? 'border-[var(--brand)] bg-[var(--brand-soft)] text-[color:var(--brand-ink)] shadow-2xs ring-1 ring-[var(--brand-ring)]'
-                              : 'border-slate-300/90 bg-slate-50/40 text-slate-700 hover:border-slate-400 hover:bg-white hover:text-slate-900',
-                          )}
-                        >
-                          <span
-                            className={cn(
-                              'flex h-4.5 w-4.5 shrink-0 items-center justify-center rounded-[5px] border transition-colors',
-                              active
-                                ? 'border-[var(--brand)] bg-[var(--brand)] text-white'
-                                : 'border-slate-300 bg-white',
-                            )}
-                          >
-                            {active && <Check className="h-3 w-3" strokeWidth={3} />}
-                          </span>
-                          <span className="truncate">{typeName}</span>
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-
-                {/* Output Medium + Estimated Variants */}
-                <div className="grid grid-cols-1 gap-5 sm:grid-cols-3">
-                  <div className="sm:col-span-2">
-                    <FieldLabel hint="(digital or print)">Output Medium</FieldLabel>
-                    <div className="mt-2 grid grid-cols-3 gap-2">
-                      {DESIGN_OUTPUT_MEDIA.map(medium => {
-                        const active = designOutputMedium === medium;
-                        return (
-                          <button
-                            key={medium}
-                            type="button"
-                            onClick={() => setDesignOutputMedium(active ? '' : medium)}
-                            aria-pressed={active}
-                            className={cn(
-                              'cursor-pointer rounded-xl border px-3 py-2.5 text-center text-sm font-medium transition-all',
-                              active
-                                ? 'border-[var(--brand)] bg-[var(--brand-soft)] text-[color:var(--brand-ink)] shadow-2xs ring-1 ring-[var(--brand-ring)]'
-                                : 'border-slate-300/90 bg-slate-50/40 text-slate-700 hover:border-slate-400 hover:bg-white',
-                            )}
-                          >
-                            {medium}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
-
-                  <div>
-                    <FieldLabel htmlFor="design_deliverable_count" hint="(optional)">
-                      Designs / Variants
-                    </FieldLabel>
-                    <input
-                      type="number"
-                      min={1}
-                      max={100}
-                      name="design_deliverable_count"
-                      id="design_deliverable_count"
-                      value={designDeliverableCount}
-                      onChange={e => setDesignDeliverableCount(e.target.value)}
-                      placeholder="1"
-                      className={cn(FIELD_INPUT_CLASS, 'mt-2')}
-                    />
-                  </div>
-                </div>
-
-                {/* Size / Dimensions & Target Platform */}
-                <div className="grid grid-cols-1 gap-5 sm:grid-cols-2">
-                  <div>
-                    <FieldLabel htmlFor="design_dimensions" hint="(optional)">
-                      Size / Dimensions
-                    </FieldLabel>
-                    <input
-                      type="text"
-                      name="design_dimensions"
-                      id="design_dimensions"
-                      value={designDimensions}
-                      onChange={e => setDesignDimensions(e.target.value)}
-                      placeholder="e.g. A3 Portrait, 1080×1080 IG, 1920×1080"
-                      className={cn(FIELD_INPUT_CLASS, 'mt-2')}
-                    />
-                  </div>
-
-                  <div>
-                    <FieldLabel htmlFor="design_target_channel" hint="(optional)">
-                      Platform / Placement
-                    </FieldLabel>
-                    <input
-                      type="text"
-                      name="design_target_channel"
-                      id="design_target_channel"
-                      value={designTargetChannel}
-                      onChange={e => setDesignTargetChannel(e.target.value)}
-                      placeholder="e.g. Instagram, Email Newsletter, Campus TV"
-                      className={cn(FIELD_INPUT_CLASS, 'mt-2')}
-                    />
-                  </div>
-                </div>
-
-                {/* Reference Link */}
-                <div>
-                  <FieldLabel htmlFor="design_reference_url" hint="(optional)">
-                    Reference / Brand Assets Link
-                  </FieldLabel>
-                  <div className="relative mt-2">
-                    <Link2
-                      aria-hidden
-                      className="pointer-events-none absolute left-3.5 top-1/2 h-4.5 w-4.5 -translate-y-1/2 text-slate-400"
-                    />
-                    <input
-                      type="text"
-                      name="design_reference_url"
-                      id="design_reference_url"
-                      value={designReferenceUrl}
-                      onChange={e => setDesignReferenceUrl(e.target.value)}
-                      placeholder="https://… (Canva, Figma, inspiration, or logos folder)"
-                      className={cn(FIELD_INPUT_CLASS, 'pl-11')}
-                    />
-                  </div>
-                </div>
-
-                {/* Design Brief / Copy */}
-                <div>
-                  <FieldLabel htmlFor="design_copy_notes" hint="(optional)">
-                    Key Text / Design Brief
-                  </FieldLabel>
-                  <textarea
-                    name="design_copy_notes"
-                    id="design_copy_notes"
-                    rows={3}
-                    value={designCopyNotes}
-                    onChange={e => setDesignCopyNotes(e.target.value)}
-                    placeholder="Headline, date/venue copy, QR link, logos to include, or visual direction…"
-                    className={cn(FIELD_INPUT_CLASS, 'mt-2 resize-y')}
-                  />
-                </div>
-
-                {!showVideosCard && (
-                  <div className="flex items-center justify-between border-t border-slate-200/80 pt-4 text-xs text-slate-500">
-                    <span>No video files needed for this Graphic Design request.</span>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setShowVideosForDesign(true);
-                        setVideoCount(1);
-                      }}
-                      className="inline-flex cursor-pointer items-center gap-1 font-semibold text-[color:var(--brand-ink)] hover:underline"
-                    >
-                      <Plus className="h-3.5 w-3.5" />
-                      Also add videos
-                    </button>
-                  </div>
-                )}
-              </div>
-            </FormSectionCard>
-          )}
 
           {/* Keep video_count submitted as 0 when Videos card is replaced by Graphic Design */}
           {!showVideosCard && <input type="hidden" name="video_count" value={0} />}
@@ -1861,8 +1820,9 @@ export default function ProjectRequestForm({
                   <div className="flex items-center justify-between text-sm">
                     <span className="font-medium text-slate-600">Graphic Design</span>
                     <span className="font-semibold tabular-nums text-slate-800">
-                      {designOutputMedium || 'Brief'}
-                      {designDeliverableCount ? ` · ${designDeliverableCount}×` : ''}
+                      {designDeliverableCount
+                        ? `${designDeliverableCount} ${Number(designDeliverableCount) === 1 ? 'design' : 'designs'}`
+                        : 'Brief'}
                     </span>
                   </div>
                   {selectedDesignTypes.length > 0 ? (
@@ -1879,9 +1839,9 @@ export default function ProjectRequestForm({
                   ) : (
                     <p className="mt-1.5 text-xs text-slate-400">No design type selected yet</p>
                   )}
-                  {designDimensions.trim() && (
+                  {designTargetChannel.trim() && (
                     <p className="mt-1.5 text-xs text-slate-500">
-                      Size: {designDimensions.trim()}
+                      Platform: {designTargetChannel.trim()}
                     </p>
                   )}
                 </div>

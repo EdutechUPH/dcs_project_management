@@ -20,12 +20,10 @@ import ConfirmationModal from '@/components/ConfirmationModal';
 import { formatDate } from '@/lib/dates';
 import {
   CATEGORY_CONFIGS,
-  DESIGN_OUTPUT_MEDIA,
   WORK_SERVICE_VALUES,
   getCategoryConfig,
   normalizeCategory,
   normalizeWorkScope,
-  type DesignOutputMedium,
   type ProjectCategory,
   type WorkService,
 } from '@/lib/project-categories';
@@ -76,14 +74,11 @@ export default function EditProjectDetails({
   const initialCategory = normalizeCategory(project.project_category);
   const initialScope = normalizeWorkScope(project.work_scope, project.project_type);
   const initialDesignTypes = Array.isArray(project.design_types) ? project.design_types : [];
-  const initialDesignMedium = (project.design_specs?.output_medium ?? '') as DesignOutputMedium | '';
 
   const [isEditing, setIsEditing] = useState(false);
   const [category, setCategory] = useState<ProjectCategory>(initialCategory);
   const [workScope, setWorkScope] = useState<string[]>(initialScope);
   const [selectedDesignTypes, setSelectedDesignTypes] = useState<string[]>(initialDesignTypes);
-  const [designOutputMedium, setDesignOutputMedium] =
-    useState<DesignOutputMedium | ''>(initialDesignMedium);
   const [requesterValue, setRequesterValue] = useState(project.requester_name || '');
   const [useCustomUnit, setUseCustomUnit] = useState(
     Boolean(project.requester_name && !masterLists.universityUnits.includes(project.requester_name)),
@@ -186,7 +181,6 @@ export default function EditProjectDetails({
     setCategory(initialCategory);
     setWorkScope(initialScope);
     setSelectedDesignTypes(initialDesignTypes);
-    setDesignOutputMedium(initialDesignMedium);
     setRequesterValue(project.requester_name || '');
     setUseCustomUnit(
       Boolean(
@@ -575,7 +569,6 @@ export default function EditProjectDetails({
                   {selectedDesignTypes.map(t => (
                     <input key={t} type="hidden" name="design_types" value={t} />
                   ))}
-                  <input type="hidden" name="design_output_medium" value={designOutputMedium} />
 
                   <div className="flex items-center gap-2 text-sm font-semibold text-violet-900">
                     <Palette className="h-4 w-4 text-violet-600" />
@@ -619,33 +612,17 @@ export default function EditProjectDetails({
 
                   <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
                     <div className="sm:col-span-2">
-                      <FieldLabel>Output Medium</FieldLabel>
-                      <div className="mt-1.5 grid grid-cols-3 gap-2">
-                        {DESIGN_OUTPUT_MEDIA.map(medium => {
-                          const active = designOutputMedium === medium;
-                          return (
-                            <button
-                              key={medium}
-                              type="button"
-                              onClick={() => {
-                                setDesignOutputMedium(active ? '' : medium);
-                                handleValuesChange();
-                              }}
-                              aria-pressed={active}
-                              className={cn(
-                                'cursor-pointer rounded-lg border px-2.5 py-2 text-center text-xs font-semibold transition-all',
-                                active
-                                  ? 'border-[var(--brand)] bg-[var(--brand-soft)] text-[color:var(--brand-ink)]'
-                                  : 'border-slate-300 bg-white text-slate-700 hover:border-slate-400',
-                              )}
-                            >
-                              {medium}
-                            </button>
-                          );
-                        })}
-                      </div>
+                      <FieldLabel htmlFor="edit_design_target_channel">Platform / Placement</FieldLabel>
+                      <input
+                        type="text"
+                        name="design_target_channel"
+                        id="edit_design_target_channel"
+                        defaultValue={project.design_specs?.target_channel ?? ''}
+                        onChange={handleValuesChange}
+                        placeholder="e.g. Instagram, Email, Campus TV"
+                        className={cn(FIELD_INPUT_CLASS, 'mt-1.5 bg-white')}
+                      />
                     </div>
-
                     <div>
                       <FieldLabel htmlFor="edit_design_deliverable_count">Designs / Variants</FieldLabel>
                       <input
@@ -659,46 +636,6 @@ export default function EditProjectDetails({
                         className={cn(FIELD_INPUT_CLASS, 'mt-1.5 bg-white')}
                       />
                     </div>
-                  </div>
-
-                  <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                    <div>
-                      <FieldLabel htmlFor="edit_design_dimensions">Size / Dimensions</FieldLabel>
-                      <input
-                        type="text"
-                        name="design_dimensions"
-                        id="edit_design_dimensions"
-                        defaultValue={project.design_specs?.dimensions ?? ''}
-                        onChange={handleValuesChange}
-                        placeholder="e.g. A3 Portrait, 1080×1080 IG"
-                        className={cn(FIELD_INPUT_CLASS, 'mt-1.5 bg-white')}
-                      />
-                    </div>
-                    <div>
-                      <FieldLabel htmlFor="edit_design_target_channel">Platform / Placement</FieldLabel>
-                      <input
-                        type="text"
-                        name="design_target_channel"
-                        id="edit_design_target_channel"
-                        defaultValue={project.design_specs?.target_channel ?? ''}
-                        onChange={handleValuesChange}
-                        placeholder="e.g. Instagram, Email, Campus TV"
-                        className={cn(FIELD_INPUT_CLASS, 'mt-1.5 bg-white')}
-                      />
-                    </div>
-                  </div>
-
-                  <div>
-                    <FieldLabel htmlFor="edit_design_reference_url">Reference / Brand Assets Link</FieldLabel>
-                    <input
-                      type="text"
-                      name="design_reference_url"
-                      id="edit_design_reference_url"
-                      defaultValue={project.design_specs?.reference_url ?? ''}
-                      onChange={handleValuesChange}
-                      placeholder="https://…"
-                      className={cn(FIELD_INPUT_CLASS, 'mt-1.5 bg-white')}
-                    />
                   </div>
 
                   <div>
