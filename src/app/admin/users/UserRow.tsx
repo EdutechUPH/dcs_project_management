@@ -2,8 +2,10 @@
 
 import Link from 'next/link';
 import { useState } from 'react';
+import { toast } from 'sonner';
 import { Profile } from '@/lib/types';
-import { updateUserRole, deleteUser } from '../actions';
+import { SPECIALIST_DEFAULT_ROLES } from '@/lib/project-categories';
+import { updateUserRole, updateUserDefaultRole, deleteUser } from '../actions';
 import { Button } from '@/components/ui/button';
 import {
   DropdownMenu,
@@ -15,13 +17,35 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { MoreHorizontal, Loader2 } from 'lucide-react';
 
-export function UserRow({ profile }: { profile: Profile }) {
+export function UserRow({
+  profile,
+  specialtyCount = 0,
+}: {
+  profile: Profile;
+  specialtyCount?: number;
+}) {
   const [loading, setLoading] = useState(false);
+  const [specialtySaving, setSpecialtySaving] = useState(false);
 
   const handleRoleChange = async (newRole: "Admin" | "Instructional Designer" | "Digital Content Specialist") => {
     setLoading(true);
     await updateUserRole(profile.id, newRole);
     setLoading(false);
+  };
+
+  const handleSpecialtyChange = async (value: string) => {
+    setSpecialtySaving(true);
+    const res = await updateUserDefaultRole(profile.id, value === 'none' ? null : value);
+    if (!res.success) {
+      toast.error(res.message || 'Could not update default specialty.');
+    } else {
+      toast.success(
+        value === 'none'
+          ? `Cleared default specialty for ${profile.full_name}`
+          : `${profile.full_name} set as ${value}`,
+      );
+    }
+    setSpecialtySaving(false);
   };
 
   const handleDelete = async () => {
@@ -66,6 +90,40 @@ export function UserRow({ profile }: { profile: Profile }) {
         <span className={`px-2 inline-flex text-xs leading-5 font-semibold rounded-full ${roleColors[profile.role] || 'bg-gray-100 text-gray-800'}`}>
           {profile.role}
         </span>
+      </td>
+      <td className="px-6 py-4 whitespace-nowrap">
+        <div className="flex items-center gap-2">
+          <select
+            aria-label={`Default specialty for ${profile.full_name}`}
+            value={profile.default_project_role || 'none'}
+            disabled={specialtySaving}
+            onChange={e => handleSpecialtyChange(e.target.value)}
+            className="h-8 rounded-md border border-gray-300 bg-white px-2.5 text-xs font-medium text-gray-800 shadow-2xs transition-colors hover:border-gray-400 focus:border-blue-500 focus:outline-none disabled:opacity-50"
+          >
+            <option value="none">None (manual)</option>
+            {SPECIALIST_DEFAULT_ROLES.map(role => (
+              <option key={role} value={role}>
+                {role}
+              </option>
+            ))}
+          </select>
+          {specialtySaving ? (
+            <Loader2 className="h-3.5 w-3.5 animate-spin text-gray-400" />
+          ) : profile.default_project_role ? (
+            specialtyCount === 1 ? (
+              <span className="inline-flex items-center rounded-full bg-blue-50 px-2 py-0.5 text-[11px] font-medium text-blue-700 ring-1 ring-blue-200">
+                Auto-tag active
+              </span>
+            ) : (
+              <span
+                title="2 or more staff hold this specialty, so projects will not auto-pick one person."
+                className="inline-flex items-center rounded-full bg-gray-100 px-2 py-0.5 text-[11px] font-medium text-gray-600 ring-1 ring-gray-200"
+              >
+                Shared ({specialtyCount}) · manual
+              </span>
+            )
+          ) : null}
+        </div>
       </td>
       <td className="px-6 py-4 whitespace-nowrap text-right text-sm font-medium">
         {loading ? <Loader2 className="w-4 h-4 animate-spin ml-auto" /> : (

@@ -3,64 +3,124 @@
 
 import { createClient } from '@/lib/supabase/server';
 import { revalidatePath } from 'next/cache';
-import { redirect } from 'next/navigation';
-import { type LecturerOption } from '@/lib/types';
+import { type DesignSpecs, type LecturerOption } from '@/lib/types';
 import { MAIN_EDITOR_ROLE } from '@/lib/constants';
+import {
+  deriveLegacyProjectType,
+  getCategoryConfig,
+  normalizeCategory,
+} from '@/lib/project-categories';
 
-// Define a specific type for our form state
 type FormState = {
   message: string;
   success?: boolean;
 };
 
+function toNullableId(raw: FormDataEntryValue | null): number | null {
+  if (raw == null) return null;
+  const trimmed = String(raw).trim();
+  if (!trimmed) return null;
+  const num = Number(trimmed);
+  return Number.isFinite(num) && num > 0 ? num : null;
+}
+
 export async function createProject(prevState: FormState, formData: FormData): Promise<FormState> {
   const supabase = await createClient();
 
-  // ... (keeping existing validation logic same, relying on existing file content for context if possible? No, I must provide full replacement or valid chunks. I'll replace the whole function end)
+  const course_name = (formData.get('course_name') as string | null)?.trim() ?? '';
+  const project_category = normalizeCategory(formData.get('project_category') as string | null);
+  const categoryCfg = getCategoryConfig(project_category);
 
-  const course_name = formData.get('course_name') as string;
-  const term_id = Number(formData.get('term_id'));
-  const faculty_id = Number(formData.get('faculty_id'));
-  const prodi_id = Number(formData.get('prodi_id'));
-  const lecturer_id = Number(formData.get('lecturer_id'));
+  const rawServices = formData
+    .getAll('work_scope')
+    .map(v => String(v).trim())
+    .filter(Boolean);
+  const work_scope = rawServices.length > 0 ? rawServices : [...categoryCfg.defaultServices];
 
-  if (!course_name || !term_id || !faculty_id || !prodi_id || !lecturer_id) {
-    return { message: 'Please ensure all required fields are filled out.' };
+  const term_id = toNullableId(formData.get('term_id'));
+  const faculty_id = toNullableId(formData.get('faculty_id'));
+  const prodi_id = toNullableId(formData.get('prodi_id'));
+  const lecturer_id = toNullableId(formData.get('lecturer_id'));
+  const requester_name = (formData.get('requester_name') as string | null)?.trim() || null;
+  const rawTapingDate = (formData.get('taping_date') as string | null)?.trim() || null;
+
+  if (!course_name || !term_id) {
+    return { message: 'Please fill in the title and academic term.' };
   }
 
-  const projectData = {
+  if (categoryCfg.requireAcademicUnit && (!faculty_id || !prodi_id || !lecturer_id)) {
+    return { message: 'Please select a faculty, study program, and lecturer.' };
+  }
+
+  const rawDesignTypes = formData
+    .getAll('design_types')
+    .map(v => String(v).trim())
+    .filter(Boolean);
+  const design_types = rawDesignTypes.length > 0 ? rawDesignTypes : null;
+
+  const rawDesignMedium = ((formData.get('design_output_medium') as string | null) ?? '').trim();
+  const rawDesignDimensions = ((formData.get('design_dimensions') as string | null) ?? '').trim();
+  const rawDesignCount = ((formData.get('design_deliverable_count') as string | null) ?? '').trim();
+  const rawDesignChannel = ((formData.get('design_target_channel') as string | null) ?? '').trim();
+  const rawDesignRefUrl = ((formData.get('design_reference_url') as string | null) ?? '').trim();
+  const rawDesignCopy = ((formData.get('design_copy_notes') as string | null) ?? '').trim();
+
+  const parsedDesignCount = rawDesignCount ? Number(rawDesignCount) : null;
+  const designSpecsCandidate: DesignSpecs = {
+    ...(rawDesignMedium
+      ? { output_medium: rawDesignMedium as DesignSpecs['output_medium'] }
+      : {}),
+    ...(rawDesignDimensions ? { dimensions: rawDesignDimensions } : {}),
+    ...(parsedDesignCount != null && Number.isFinite(parsedDesignCount) && parsedDesignCount > 0
+      ? { deliverable_count: parsedDesignCount }
+      : {}),
+    ...(rawDesignChannel ? { target_channel: rawDesignChannel } : {}),
+    ...(rawDesignRefUrl ? { reference_url: rawDesignRefUrl } : {}),
+    ...(rawDesignCopy ? { copy_notes: rawDesignCopy } : {}),
+  };
+  const design_specs = Object.keys(designSpecsCandidate).length > 0 ? designSpecsCandidate : null;
+
+  const baseProjectData = {
     course_name,
     term_id,
     faculty_id,
     prodi_id,
     lecturer_id,
-    project_type: formData.get('project_type') as string || 'Taping and Editing', // Default
-    notes: formData.get('notes') as string,
-    due_date: formData.get('due_date') as string,
-    project_folder_url: formData.get('project_folder_url') as string,
+    project_category,
+    work_scope,
+    requester_name,
+    taping_date: rawTapingDate ? new Date(`${rawTapingDate}T00:00:00`).toISOString() : null,
+    // Keep legacy project_type populated for backwards compatibility with older consumers.
+    project_type: deriveLegacyProjectType(project_category, work_scope),
+    notes: (formData.get('notes') as string | null) || null,
+    due_date: (formData.get('due_date') as string | null) || null,
+    project_folder_url: (formData.get('project_folder_url') as string | null) || null,
   };
 
-  const { data: newProject, error: projectError } = await supabase
+  let { data: newProject, error: projectError } = await supabase
     .from('projects')
-    .insert(projectData)
+    .insert({ ...baseProjectData, design_types, design_specs })
     .select('id')
     .single();
 
+  // Graceful fallback if `db_schema_design_types.sql` hasn't been applied yet (code 42703)
+  if (projectError?.code === '42703') {
+    const retry = await supabase
+      .from('projects')
+      .insert(baseProjectData)
+      .select('id')
+      .single();
+    newProject = retry.data;
+    projectError = retry.error;
+  }
+
   if (projectError || !newProject) {
     console.error('Error creating project:', projectError);
-    return { message: `Database Error: Failed to create project. Check terminal for details.` };
+    return { message: 'Database Error: Failed to create project. Check terminal for details.' };
   }
 
   // Assignments are parsed BEFORE the videos are built, because the main editor has to be
-  // stamped onto each video at insert time.
-  //
-  // Why this matters: analytics credits editing work per video via videos.main_editor_id
-  // (AI_README §8) and ignores project_assignments entirely. This action used to insert the
-  // videos with a null main_editor_id and then write project_assignments directly to the
-  // table — bypassing assignTeamMember(), whose IS NULL back-fill is what normally sets the
-  // column. Every project created through this form therefore produced videos that were
-  // credited to nobody, while the project page still displayed the project-level editor as a
-  // fallback, so nothing looked wrong.
+  // stamped onto each video at insert time (AI_README §8).
   const assignmentCount = Number(formData.get('assignment_count') || '0');
   const assignmentsToInsert: { project_id: number; profile_id: string; role: string }[] = [];
   for (let i = 0; i < assignmentCount; i++) {
@@ -75,17 +135,17 @@ export async function createProject(prevState: FormState, formData: FormData): P
   const mainEditorId =
     assignmentsToInsert.find(a => a.role === MAIN_EDITOR_ROLE)?.profile_id ?? null;
 
-  const videoCount = Number(formData.get('video_count'));
+  const videoCount = Number(formData.get('video_count') || '0');
   const videosToInsert = [];
   for (let i = 0; i < videoCount; i++) {
-    const title = formData.get(`video_title_${i}`) as string;
+    const title = (formData.get(`video_title_${i}`) as string | null)?.trim();
     if (title) {
       videosToInsert.push({
         project_id: newProject.id,
-        title: title,
+        title,
         status: 'Requested',
         main_editor_id: mainEditorId,
-        position: i // Set initial position based on array index
+        position: i,
       });
     }
   }
@@ -94,16 +154,17 @@ export async function createProject(prevState: FormState, formData: FormData): P
     const { error: videoError } = await supabase.from('videos').insert(videosToInsert);
     if (videoError) {
       console.error('Error creating videos:', videoError);
-      return { message: `Database Error: Failed to create videos. Check terminal for details.` };
+      return { message: 'Database Error: Failed to create videos. Check terminal for details.' };
     }
   }
 
   // Create initial team assignments if provided
   if (assignmentsToInsert.length > 0) {
-    const { error: assignError } = await supabase.from('project_assignments').insert(assignmentsToInsert);
+    const { error: assignError } = await supabase
+      .from('project_assignments')
+      .insert(assignmentsToInsert);
     if (assignError) {
       console.error('Error creating assignments:', assignError);
-      // Non-fatal: project was created, just log the issue
     }
   }
 
@@ -112,17 +173,6 @@ export async function createProject(prevState: FormState, formData: FormData): P
 
   return { message: 'Project created successfully!', success: true };
 }
-
-// Note: I'm renaming this to match functionality, but keeping the export name if needed by other files? 
-// No, I should update the import in ProjectRequestForm.tsx as well. But wait, I didn't update the import in the previous step.
-// I kept the call as "getLecturersByProdi" in ProjectRequestForm.tsx but with a faculty ID.
-// So I will keep the export name "getLecturersByProdi" but change the parameter to "facultyId" and the logic to use "lecturer_faculty_join".
-// This avoids breaking imports although the name is slightly misleading. 
-// OR I can rename it and assume I should have updated the import.
-// I'll stick to renaming it to `getLecturersByFaculty` and I will use `replace_file_content` to fix the import in `ProjectRequestForm` in a subsequent step if I didn't already.
-// Wait, I saw my previous step, I used `getLecturersByProdi(parseInt(selectedFaculty))`.
-// So I will just change the implementation of `getLecturersByProdi` to work with faculty ID.
-// Ideally I should rename it. I'll rename it and then fix the import.
 
 export async function getLecturersByFaculty(facultyId: number): Promise<LecturerOption[]> {
   const supabase = await createClient();
@@ -138,11 +188,9 @@ export async function getLecturersByFaculty(facultyId: number): Promise<Lecturer
     return [];
   }
 
-  // Supabase returns a single nested object per row (many-to-one FK join),
-  // i.e. each item is { lecturers: LecturerOption | null }, NOT an array.
   const lecturers =
     (data as unknown as { lecturers: LecturerOption | null }[] | null)
-      ?.map((item) => item.lecturers)
+      ?.map(item => item.lecturers)
       .filter((lecturer): lecturer is LecturerOption => Boolean(lecturer)) ?? [];
 
   return lecturers;

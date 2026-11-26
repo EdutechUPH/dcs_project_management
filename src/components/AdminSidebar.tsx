@@ -9,8 +9,10 @@ const navLinks = [
   // be created without a year.
   { href: '/admin/academic-years', label: 'Academic Years & Terms' },
   { href: '/admin/faculties', label: 'Faculties' },
+  { href: '/admin/university-units', label: 'University Units' },
   { href: '/admin/prodi', label: 'Study Programs' },
   { href: '/admin/lecturers', label: 'Lecturers' },
+  { href: '/admin/design-types', label: 'Graphic Design Types' },
   { href: '/admin/users', label: 'Manage Users' },
 ];
 

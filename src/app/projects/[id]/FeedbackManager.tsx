@@ -1,23 +1,56 @@
 'use client';
 
 import { useState, useTransition, useEffect } from 'react';
+import {
+  Check,
+  CheckCircle2,
+  Copy,
+  Link2,
+  MessageSquare,
+  RefreshCw,
+  Star,
+} from 'lucide-react';
+import { toast } from 'sonner';
 import { requestFeedback } from './actions';
-import { Button } from "@/components/ui/button";
-import { toast } from "sonner";
-import { type Video } from "@/lib/types";
-import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
-import { LinkIcon, CheckCircle, RefreshCw, Star, MessageSquare } from 'lucide-react';
+import { type Video } from '@/lib/types';
+import { formatDate } from '@/lib/dates';
+import { cn } from '@/lib/utils';
+import {
+  BRAND_BUTTON_CLASS,
+  FIELD_INPUT_CLASS,
+  FormSectionCard,
+} from '@/components/projects/FormPrimitives';
+
+type FeedbackSubmissionDetail = {
+  submission_uuid?: string | null;
+  slug?: string | null;
+  submitted_at?: string | null;
+  rating_pre_production?: number | null;
+  rating_communication?: number | null;
+  rating_quality?: number | null;
+  rating_timeliness?: number | null;
+  rating_final_product?: number | null;
+  rating_recommendation?: number | null;
+  overall_experience_comments?: string | null;
+  needs_improvement?: boolean | null;
+  improvement_aspects?: string | null;
+} | null;
 
 type FeedbackManagerProps = {
   projectId: number;
-  feedbackSubmission: any;
+  feedbackSubmission: FeedbackSubmissionDetail;
   videos: Video[];
 };
 
-export default function FeedbackManager({ projectId, feedbackSubmission, videos }: FeedbackManagerProps) {
+export default function FeedbackManager({
+  projectId,
+  feedbackSubmission,
+  videos,
+}: FeedbackManagerProps) {
   const [uuid, setUuid] = useState(feedbackSubmission?.submission_uuid || null);
   const [slug, setSlug] = useState(feedbackSubmission?.slug || null);
   const [error, setError] = useState('');
+  const [copied, setCopied] = useState(false);
   const [isPending, startTransition] = useTransition();
   const [feedbackLink, setFeedbackLink] = useState('');
 
@@ -35,20 +68,19 @@ export default function FeedbackManager({ projectId, feedbackSubmission, videos 
     const reviewableVideos = videos.filter(v => ['Review', 'Done'].includes(v.status));
 
     if (reviewableVideos.length === 0) {
-      const msg = `Cannot request review. No videos are completed/ready for review.`;
+      const msg = 'Cannot request review. No videos are completed/ready for review.';
       toast.error(msg);
       setError(msg);
       return;
     }
 
-    // --- Validation: Ensure completed videos have links and duration ---
-    const incompleteVideos = reviewableVideos.filter(v =>
-      !v.video_link ||
-      ((v.duration_minutes || 0) === 0 && (v.duration_seconds || 0) === 0)
+    const incompleteVideos = reviewableVideos.filter(
+      v =>
+        !v.video_link || ((v.duration_minutes || 0) === 0 && (v.duration_seconds || 0) === 0),
     );
 
     if (incompleteVideos.length > 0) {
-      const titles = incompleteVideos.map(v => v.title).join(", ");
+      const titles = incompleteVideos.map(v => v.title).join(', ');
       const msg = `Cannot request review. The following completed videos are missing a link or duration: ${titles}`;
       toast.error(msg);
       setError(msg);
@@ -63,154 +95,184 @@ export default function FeedbackManager({ projectId, feedbackSubmission, videos 
       } else {
         if (result.uuid) setUuid(result.uuid);
         if (result.slug) setSlug(result.slug);
-        toast.success("Feedback link generated!");
+        toast.success('Feedback link generated!');
       }
     });
   };
 
   const copyToClipboard = () => {
-    if (feedbackLink) {
-      navigator.clipboard.writeText(feedbackLink);
-      alert("Link copied to clipboard!");
-    }
+    if (!feedbackLink) return;
+    navigator.clipboard.writeText(feedbackLink);
+    setCopied(true);
+    toast.success('Feedback link copied to clipboard');
+    setTimeout(() => setCopied(false), 2000);
   };
 
-  const renderStars = (rating: number) => {
-    return (
-      <div className="flex text-yellow-500">
-        {[...Array(5)].map((_, i) => (
-          <Star key={i} size={14} fill={i < rating ? "currentColor" : "none"} className={i < rating ? "" : "text-gray-300"} />
-        ))}
-      </div>
-    );
-  };
+  const renderStars = (rating: number) => (
+    <div className="flex items-center gap-0.5 text-amber-500">
+      {[...Array(5)].map((_, i) => (
+        <Star
+          key={i}
+          className={cn(
+            'h-3.5 w-3.5',
+            i < rating ? 'fill-amber-400 text-amber-400' : 'text-slate-200',
+          )}
+        />
+      ))}
+    </div>
+  );
 
-  const isSubmitted = !!feedbackSubmission?.submitted_at;
+  const isSubmitted = Boolean(feedbackSubmission?.submitted_at);
 
   if (isSubmitted) {
     return (
-      <div className="mt-8 lg:mt-0">
-        <div className="flex justify-between items-center mb-4">
-          <h2 className="text-xl font-semibold">Lecturer Feedback</h2>
-          <span className="px-2 py-1 text-xs font-semibold rounded-full bg-green-100 text-green-800">Received</span>
-        </div>
-        <Card className="border-green-200 bg-green-50/30">
-          <CardHeader className="pb-3">
-            <div className="flex items-center gap-2">
-              <CheckCircle className="text-green-600" />
-              <CardTitle className="text-lg text-green-700">Feedback Submitted</CardTitle>
-            </div>
-            <CardDescription>
-              Submitted on {new Date(feedbackSubmission.submitted_at).toLocaleDateString()}
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-4">
-            {(feedbackSubmission.rating_quality !== undefined) ? (
-              <div className="space-y-3 text-sm">
-                <div className="grid grid-cols-1 gap-2">
-                  {[
-                    { l: 'Pre-Production', v: feedbackSubmission.rating_pre_production },
-                    { l: 'Communication', v: feedbackSubmission.rating_communication },
-                    { l: 'Quality', v: feedbackSubmission.rating_quality },
-                    { l: 'Timeliness', v: feedbackSubmission.rating_timeliness },
-                    { l: 'Final Product', v: feedbackSubmission.rating_final_product },
-                    { l: 'Recommendation', v: feedbackSubmission.rating_recommendation },
-                  ].map(r => (
-                    <div key={r.l} className="flex justify-between items-center bg-white/50 p-1.5 rounded">
-                      <span className="text-gray-700">{r.l}</span>
-                      {renderStars(r.v || 0)}
-                    </div>
-                  ))}
+      <FormSectionCard
+        icon={<CheckCircle2 className="h-4.5 w-4.5" />}
+        title="Lecturer Feedback"
+        description={`Submitted on ${formatDate(feedbackSubmission?.submitted_at)}`}
+        accent="emerald"
+        compact
+        badge="Received"
+      >
+        {feedbackSubmission?.rating_quality !== undefined ? (
+          <div className="space-y-4 text-sm">
+            <div className="divide-y divide-slate-100 rounded-xl border border-slate-200/80 bg-slate-50/60">
+              {[
+                { label: 'Pre-Production', val: feedbackSubmission.rating_pre_production },
+                { label: 'Communication', val: feedbackSubmission.rating_communication },
+                { label: 'Quality', val: feedbackSubmission.rating_quality },
+                { label: 'Timeliness', val: feedbackSubmission.rating_timeliness },
+                { label: 'Final Product', val: feedbackSubmission.rating_final_product },
+                { label: 'Recommendation', val: feedbackSubmission.rating_recommendation },
+              ].map(row => (
+                <div
+                  key={row.label}
+                  className="flex items-center justify-between px-3.5 py-2"
+                >
+                  <span className="text-slate-700">{row.label}</span>
+                  {renderStars(row.val || 0)}
                 </div>
+              ))}
+            </div>
 
-                {feedbackSubmission.overall_experience_comments && (
-                  <div className="mt-4 pt-3 border-t border-green-200">
-                    <p className="font-semibold mb-1 flex items-center gap-2 text-green-800"><MessageSquare size={14} /> Comments</p>
-                    <p className="text-gray-700 italic whitespace-pre-wrap text-sm leading-relaxed">"{feedbackSubmission.overall_experience_comments}"</p>
-                  </div>
-                )}
-
-                {feedbackSubmission.needs_improvement && (
-                  <div className="mt-2 bg-red-50 text-red-800 p-3 rounded text-xs border border-red-100">
-                    <strong className="block mb-1">Needs Improvement:</strong>
-                    <p className="whitespace-pre-wrap">{feedbackSubmission.improvement_aspects}</p>
-                  </div>
-                )}
-              </div>
-            ) : (
-              <div className="text-sm text-gray-500">
-                Feedback details unavailable. Please check database.
+            {feedbackSubmission.overall_experience_comments && (
+              <div className="rounded-xl border border-emerald-200/80 bg-emerald-50/50 p-3.5">
+                <p className="mb-1 flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-emerald-800">
+                  <MessageSquare className="h-3.5 w-3.5" />
+                  Comments
+                </p>
+                <p className="whitespace-pre-wrap text-sm italic leading-relaxed text-slate-700">
+                  &ldquo;{feedbackSubmission.overall_experience_comments}&rdquo;
+                </p>
               </div>
             )}
-          </CardContent>
-        </Card>
-      </div>
+
+            {feedbackSubmission.needs_improvement && (
+              <div className="rounded-xl border border-red-200 bg-red-50 p-3.5 text-xs text-red-800">
+                <strong className="mb-1 block font-semibold">Needs Improvement:</strong>
+                <p className="whitespace-pre-wrap">{feedbackSubmission.improvement_aspects}</p>
+              </div>
+            )}
+          </div>
+        ) : (
+          <p className="text-sm text-slate-500">
+            Feedback details unavailable. Please check database.
+          </p>
+        )}
+      </FormSectionCard>
     );
   }
 
-  const hasRevisionRequest = videos.some(v =>
-    v.status === 'Video Editing' && !!v.revision_notes
+  const hasRevisionRequest = videos.some(
+    v => v.status === 'Video Editing' && Boolean(v.revision_notes),
   );
 
   return (
-    <div className="mt-8 lg:mt-0 space-y-6">
+    <div className="space-y-6">
       {hasRevisionRequest && (
-        <>
-          <div className="flex justify-between items-center mb-4">
-            <h2 className="text-xl font-semibold">Project Status</h2>
-            <span className="px-2 py-1 text-xs font-semibold rounded-full bg-orange-100 text-orange-800">Review Received</span>
-          </div>
-          <Card className="border-orange-200 bg-orange-50/30">
-            <CardHeader className="pb-3">
-              <div className="flex items-center gap-2">
-                <RefreshCw className="text-orange-600 animate-pulse" />
-                <CardTitle className="text-lg text-orange-700">Awaiting Video Revision</CardTitle>
+        <div className="rounded-2xl border border-amber-300/90 bg-amber-50/90 p-5 shadow-sm">
+          <div className="flex items-start gap-3">
+            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-amber-200 bg-white text-amber-600">
+              <RefreshCw className="h-4.5 w-4.5" />
+            </span>
+            <div>
+              <div className="flex flex-wrap items-center gap-2">
+                <h3 className="text-[15px] font-semibold text-amber-950">
+                  Awaiting Video Revision
+                </h3>
+                <span className="rounded-full bg-amber-200/80 px-2 py-0.5 text-[11px] font-semibold text-amber-900">
+                  Review Received
+                </span>
               </div>
-              <CardDescription className="text-orange-800/80">
-                The lecturer has requested revisions on some videos.
-              </CardDescription>
-            </CardHeader>
-          </Card>
-        </>
+              <p className="mt-1 text-sm text-amber-900/80">
+                The lecturer requested revisions on one or more videos. Check the highlighted notes
+                in the video list.
+              </p>
+            </div>
+          </div>
+        </div>
       )}
 
-      <div>
-        <div className="flex justify-between items-center mb-4">
-          <h2 className="text-xl font-semibold">Lecturer Feedback</h2>
-          {uuid && <span className="px-2 py-1 text-xs font-semibold rounded-full bg-gray-100 text-gray-800">Pending</span>}
-        </div>
-        <div className="p-6 border rounded-lg bg-white">
-          {feedbackLink ? (
-            <div>
-              <p className="text-sm font-medium text-gray-700">Share this secure link with the lecturer:</p>
+      <FormSectionCard
+        icon={<MessageSquare className="h-4.5 w-4.5" />}
+        title="Lecturer Feedback"
+        accent="brand"
+        compact
+        badge={uuid ? 'Pending' : undefined}
+      >
+        {feedbackLink ? (
+          <div className="space-y-3">
+            <p className="text-sm text-slate-600">
+              Share this secure review &amp; feedback link with the lecturer:
+            </p>
+            <div className="relative">
+              <Link2
+                aria-hidden
+                className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400"
+              />
               <input
                 type="text"
                 readOnly
                 value={feedbackLink}
-                className="mt-1 block w-full rounded-md border-gray-300 bg-gray-50 shadow-sm p-2 text-sm"
+                className={cn(FIELD_INPUT_CLASS, 'bg-slate-50 pl-9 text-sm text-slate-700')}
               />
-              <button
-                onClick={copyToClipboard}
-                className="mt-2 w-full py-2 bg-gray-100 hover:bg-gray-200 rounded-md text-sm font-medium text-gray-700 transition-colors"
-              >
-                Copy Link
-              </button>
             </div>
-          ) : (
-            <div>
-              <p className="text-sm text-gray-500 mb-2">Generate a unique link to request feedback for this project.</p>
-              <Button
-                onClick={handleRequestFeedback}
-                disabled={isPending}
-                className="w-full bg-gray-800 text-white rounded-md shadow-sm py-2 px-4 hover:bg-gray-700 disabled:bg-gray-400"
-              >
-                {isPending ? 'Generating...' : 'Generate Feedback Link'}
-              </Button>
-              {error && <p className="text-sm text-red-500 mt-2">{error}</p>}
-            </div>
-          )}
-        </div>
-      </div>
+            <button
+              type="button"
+              onClick={copyToClipboard}
+              className={cn(
+                'inline-flex w-full items-center justify-center gap-2 rounded-lg border px-4 py-2.5 text-sm font-semibold transition-colors',
+                copied
+                  ? 'border-emerald-300 bg-emerald-50 text-emerald-800'
+                  : 'border-slate-300 bg-white text-slate-800 hover:border-[var(--brand-border)] hover:bg-[var(--brand-soft)] hover:text-[color:var(--brand-ink)]',
+              )}
+            >
+              {copied ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />}
+              {copied ? 'Link Copied' : 'Copy Link'}
+            </button>
+          </div>
+        ) : (
+          <div className="space-y-3">
+            <p className="text-sm text-slate-600">
+              Generate a unique link once videos are ready for lecturer review and end-of-project
+              feedback.
+            </p>
+            <button
+              type="button"
+              onClick={handleRequestFeedback}
+              disabled={isPending}
+              className={cn(BRAND_BUTTON_CLASS, 'w-full py-2.5 text-sm')}
+            >
+              {isPending ? 'Generating…' : 'Generate Feedback Link'}
+            </button>
+            {error && (
+              <p className="rounded-lg border border-red-200 bg-red-50 p-2.5 text-xs font-medium text-red-700">
+                {error}
+              </p>
+            )}
+          </div>
+        )}
+      </FormSectionCard>
     </div>
   );
 }

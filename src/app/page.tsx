@@ -12,6 +12,10 @@ import { FilterStatusProvider, StaleBanner, StaleContent } from '@/components/in
 import StatusTabsClient from './StatusTabsClient';
 import { Plus } from 'lucide-react';
 import {
+  CATEGORY_FILTER_OPTIONS,
+  normalizeCategory,
+} from '@/lib/project-categories';
+import {
   fromEarlierYear,
   getYearScope,
   inActiveYear,
@@ -35,6 +39,7 @@ type StatsProject = {
   course_name: string | null;
   due_date: string | null;
   status: string | null;
+  project_category?: string | null;
   faculty_id: number | string | null;
   term_id: number | string | null;
   lecturer_id: number | string | null;
@@ -71,6 +76,7 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
   const termIds = toList(resolvedSearchParams.term);
   const memberIds = toList(resolvedSearchParams.teamMember);
   const lecturerIds = toList(resolvedSearchParams.lecturer);
+  const categories = toList(resolvedSearchParams.category);
 
   // A MISSING `term` means nobody has chosen and the active year applies; a PRESENT but
   // empty one means the reader cleared it and wants every year. toList() collapses both
@@ -94,7 +100,7 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
       : Promise.resolve({ data: null }),
     supabase
       .from('projects')
-      .select('id, course_name, due_date, status, faculty_id, term_id, lecturer_id, videos(status, main_editor_id, title, delivered_at), project_assignments(role), feedback_submission(submitted_at)'),
+      .select('id, course_name, due_date, status, project_category, faculty_id, term_id, lecturer_id, videos(status, main_editor_id, title, delivered_at), project_assignments(role), feedback_submission(submitted_at)'),
     getYearScope(supabase),
     supabase.from('faculties').select('id, name'),
     supabase.from('profiles').select('id, full_name, role'),
@@ -159,6 +165,7 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
     (!facultyIds || facultyIds.includes(String(p.faculty_id))) &&
     (!termIds || termIds.includes(String(p.term_id))) &&
     (!lecturerIds || lecturerIds.includes(String(p.lecturer_id))) &&
+    (!categories || categories.includes(normalizeCategory(p.project_category))) &&
     (statsTeamMemberIds === null || statsTeamMemberIds.includes(p.id));
 
   const allProjects = everyProject.filter(matchesDimensions);
@@ -432,6 +439,7 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
           changed four numbers that were off the top of the screen, with the control that
           changed them out of sight below. */}
       <DashboardFilters
+        categories={CATEGORY_FILTER_OPTIONS}
         faculties={(faculties ?? []).map(f => ({ value: String(f.id), label: f.name }))}
         terms={termOptions}
         teamMembers={memberOptions(profiles)}

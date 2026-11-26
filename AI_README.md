@@ -50,6 +50,11 @@ When a user is assigned to a specific project (`project_assignments` table), the
 - `Assistant Editor`
 - `Assistant Videographer`
 - `Sound Engineer`
+- `Graphic Designer`
+- `Live Stream Operator`
+- `Documenter / Photographer`
+
+`roleGroupsForCategory()` in `src/lib/project-categories.ts` surfaces the most relevant roles first for each project category while keeping all roles accessible under "Other roles".
 
 ## 4. Detailed Data Structures
 The core PostgreSQL database (Supabase) maps precisely to types found in `src/lib/types.ts`. 
@@ -57,7 +62,7 @@ The core PostgreSQL database (Supabase) maps precisely to types found in `src/li
 ### Supabase Enums
 - **`team_member_role`**: Instructional Designer, Digital Content Specialist
 - **`project_status`** *(Used for Projects & Videos)*: Requested, Scheduled for Taping, Audio Editing, Video Editing, Review, Done, Pending, Cancelled
-- **`project_assignment_role`**: Main Editor / Videographer, Assistant Editor, Assistant Videographer, Sound Engineer, Instructional Designer
+- **`project_assignment_role`**: Main Editor / Videographer, Assistant Editor, Assistant Videographer, Sound Engineer, Instructional Designer, Graphic Designer, Live Stream Operator, Documenter / Photographer
 - **`user_role`**: Admin, Instructional Designer, Digital Content Specialist
 
 Key interfaces include:
@@ -77,10 +82,16 @@ export interface Project {
   course_name: string;
   due_date: string;
   notes: string | null;
-  term_id: number;
-  faculty_id: number;
-  prodi_id: number;
-  lecturer_id: number;
+  term_id: number | null;
+  faculty_id: number | null;
+  prodi_id: number | null;
+  lecturer_id: number | null;
+  project_type?: string | null;       // Legacy synced field ('Taping and Editing', 'Animation', 'Translation', or category name)
+  project_category?: string | null;   // 'Course Video' | 'Video Chapel' | 'Podcast' | 'Workshop' | 'Event Documentation' | 'Graphic Design'
+  work_scope?: string[] | null;       // Multi-select services (TEXT[]) from WORK_SERVICE_VALUES
+  requester_name?: string | null;     // Optional unit/organizer/host for non-course projects
+  taping_date?: string | null;        // Optional event/recording/chapel date
+  taping_end_date?: string | null;
   status?: string; // e.g. 'Active', 'Done'
   project_folder_url?: string | null;
   // Relations
@@ -480,3 +491,26 @@ on Vercel and would rasterise text that is worth keeping selectable.
 categorical colours (faculties) start at `SERIES[2]`. A faculty wearing blue would make
 one legend contradict another three centimetres below it. `buildFacultyColours` assigns
 one map per sheet, biggest first, never cycling the palette.
+
+---
+
+## 17. Project Categories & Work Scope (added November 2026)
+
+`db_schema_project_categories.sql` separates **what kind of project it is** from **what services the team provides**, while keeping all legacy `project_type` and video KPI rules intact:
+
+| Column / enum | Purpose |
+|---|---|
+| `projects.project_category` (`TEXT`, default `'Course Video'`) | Curated in `src/lib/project-categories.ts`: `Course Video`, `Video Chapel`, `Podcast`, `Workshop`, `Event Documentation`, `Graphic Design`, `Social Media`. |
+| `projects.work_scope` (`TEXT[]`, default `ARRAY['Taping', 'Video Editing']`) | Multi-select services: `Taping`, `Video Editing`, `AI Video Editing`, `Audio Editing`, `Animation`, `Translation`, `Live Streaming`, `Event Documentation`, `Graphic Design`, `Materials Preparation`, `Presenting`, `Copywriting`. |
+| `projects.requester_name` (`TEXT`, nullable) | Optional organizer/unit/host for non-course projects where Faculty/Prodi/Lecturer are optional. |
+| `profiles.default_project_role` (`project_assignment_role`, nullable) | Optional sole-specialist tag (`db_schema_default_project_role.sql`, editable in `/admin/users`). Auto-suggests that person on `/projects/new` for matching services ONLY when exactly 1 staff member holds that specialty (0 or 2+ = no default). |
+| `design_types` table + `projects.design_types` (`TEXT[]`) + `projects.design_specs` (`JSONB`) | Admin-editable Graphic Design subcategories (`db_schema_design_types.sql`, managed in `/admin/design-types`) + flexible design brief specs (`output_medium`, `dimensions`, `deliverable_count`, `target_channel`, `reference_url`, `copy_notes`). On `/projects/new`, the **Graphic Design** card replaces **Videos** when pure Graphic Design is chosen (or sits alongside it for multi-service projects like Podcast). |
+| `university_units` table | Admin-managed non-faculty UPH units (`db_schema_university_units.sql`, managed in `/admin/university-units`), kept separate from academic `faculties`. Selected unit names are stored in `projects.requester_name` (with a custom "Other" fallback). |
+| `project_assignment_role` additions | `Graphic Designer`, `Live Stream Operator`, `Documenter / Photographer`. |
+
+### Rules to preserve
+1. **Curated in code, not in an admin table.** Each category drives adaptive form requirements, smart role recommendations (`roleGroupsForCategory`), and reporting behaviour.
+2. **Term defaulting.** Non-course projects still belong to a term (defaulting to the active academic year's term) so they appear in term workload and term KPI reports.
+3. **`videos` stays strictly for actual video files.** Non-video projects (e.g. Graphic Design, live-stream-only Podcasts, photo-only Event Documentation, Workshops without recording) may have zero `videos` rows. Never create fake video rows for non-video deliverables — doing so corrupts video counts, runtime minutes, and punctuality.
+4. **Legacy compatibility.** `deriveLegacyProjectType()` keeps `projects.project_type` synced on create/edit, and `isTranslationOnlyProject()` excludes translation-only work from new-runtime production charts.
+5. **Single brand accent token.** `/projects/new` and `/projects/[id]` share `--brand` in `src/app/globals.css` via explicit `var(--brand*)` arbitrary Tailwind classes (not bare `@theme` `bg-brand` utilities, which collide with `tailwind-merge` in Tailwind v4 dev builds).

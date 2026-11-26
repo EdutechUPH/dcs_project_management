@@ -2,11 +2,34 @@
 import { createClient } from '@/lib/supabase/server';
 import { notFound } from 'next/navigation';
 import Link from 'next/link';
+import {
+  ArrowLeft,
+  Calendar,
+  CheckCircle2,
+  Clapperboard,
+  Clock,
+  ExternalLink,
+  Film,
+  MessageSquare,
+  Star,
+} from 'lucide-react';
 import EditProjectDetails from './EditProjectDetails';
 import VideoList from './VideoList';
 import AssignedTeam from './AssignedTeam';
 import FeedbackManager from './FeedbackManager';
-import { type Project as ProjectType } from '@/lib/types';
+import { StatusBadge } from '@/components/insight/StatusBadge';
+import { TYPE } from '@/components/projects/FormPrimitives';
+import {
+  DEFAULT_DESIGN_TYPES,
+  DEFAULT_UNIVERSITY_UNITS,
+  getCategoryConfig,
+  normalizeCategory,
+  normalizeWorkScope,
+} from '@/lib/project-categories';
+import { daysUntil, deadlineLabel, deadlineTone, formatDate } from '@/lib/dates';
+import { isProjectCompleted, type MetricProject } from '@/lib/reports/metrics';
+import { cn } from '@/lib/utils';
+import { type Project as ProjectType, type Video } from '@/lib/types';
 
 export const revalidate = 0;
 
@@ -16,7 +39,7 @@ export default async function ProjectDetailPage({ params }: { params: Promise<{ 
   const projectId = id;
 
   if (!projectId || projectId === 'undefined' || isNaN(Number(projectId))) {
-    console.error("Invalid Project ID:", projectId);
+    console.error('Invalid Project ID:', projectId);
     notFound();
   }
 
@@ -36,9 +59,11 @@ export default async function ProjectDetailPage({ params }: { params: Promise<{ 
     .single();
 
   const profilesPromise = supabase.from('profiles').select('*').order('full_name');
-  const termsPromise = supabase.from('terms').select('*');
-  const facultiesPromise = supabase.from('faculties').select('*');
-  const prodiPromise = supabase.from('prodi').select('*');
+  const termsPromise = supabase.from('terms').select('*').order('name');
+  const facultiesPromise = supabase.from('faculties').select('*').order('name');
+  const prodiPromise = supabase.from('prodi').select('*').order('name');
+  const designTypesPromise = supabase.from('design_types').select('id, name').order('name');
+  const universityUnitsPromise = supabase.from('university_units').select('id, name').order('name');
 
   // Only active projects contribute to active-video counts in the assignment dropdown,
   // avoiding a full historical scan of completed/parked projects and a duplicate profiles query.
@@ -54,6 +79,8 @@ export default async function ProjectDetailPage({ params }: { params: Promise<{ 
     { data: terms },
     { data: faculties },
     { data: prodi },
+    designTypesRes,
+    universityUnitsRes,
     { data: activeProjectsData },
   ] = await Promise.all([
     supabase.auth.getUser(),
@@ -62,10 +89,22 @@ export default async function ProjectDetailPage({ params }: { params: Promise<{ 
     termsPromise,
     facultiesPromise,
     prodiPromise,
+    designTypesPromise,
+    universityUnitsPromise,
     activeWorkloadPromise,
   ]);
 
-  const userProfile = user ? profiles?.find((p) => p.id === user.id) ?? null : null;
+  const designTypes: string[] =
+    designTypesRes.error || !designTypesRes.data || designTypesRes.data.length === 0
+      ? [...DEFAULT_DESIGN_TYPES]
+      : designTypesRes.data.map(d => d.name);
+
+  const universityUnits: string[] =
+    universityUnitsRes.error || !universityUnitsRes.data || universityUnitsRes.data.length === 0
+      ? [...DEFAULT_UNIVERSITY_UNITS]
+      : universityUnitsRes.data.map(u => u.name);
+
+  const userProfile = user ? profiles?.find(p => p.id === user.id) ?? null : null;
 
   const activeVideosByProfile = new Map<string, number>();
   for (const proj of (activeProjectsData ?? []) as {
@@ -74,7 +113,7 @@ export default async function ProjectDetailPage({ params }: { params: Promise<{ 
     videos: { status: string }[] | null;
   }[]) {
     if (['Done', 'Pending', 'Cancelled'].includes(proj.status || 'Active')) continue;
-    const activeVideos = (proj.videos ?? []).filter((v) => v.status !== 'Done').length;
+    const activeVideos = (proj.videos ?? []).filter(v => v.status !== 'Done').length;
     if (activeVideos === 0) continue;
     for (const assignment of proj.project_assignments ?? []) {
       activeVideosByProfile.set(
@@ -84,60 +123,312 @@ export default async function ProjectDetailPage({ params }: { params: Promise<{ 
     }
   }
 
-  const workloadData = (profiles ?? []).map((p) => ({
+  const workloadData = (profiles ?? []).map(p => ({
     member_name: p.full_name,
     active_videos: activeVideosByProfile.get(p.id) ?? 0,
   }));
 
   if (error || !project) {
-    console.error("Error fetching project details:", error);
+    console.error('Error fetching project details:', error);
     notFound();
   }
 
   const masterLists = {
     terms: terms || [],
     faculties: faculties || [],
-    prodi: prodi || []
+    prodi: prodi || [],
+    designTypes,
+    universityUnits,
   };
-  const feedbackSubmission = project.feedback_submission || null;
+
+  const feedbackSubmission = Array.isArray(project.feedback_submission)
+    ? project.feedback_submission[0] ?? null
+    : project.feedback_submission ?? null;
+
+  // Live workspace metrics for the top hero strip
+  const videos = (project.videos ?? []) as Video[];
+  const totalVideos = videos.length;
+  const doneVideos = videos.filter(v => v.status === 'Done').length;
+  const inReviewVideos = videos.filter(v => v.status === 'Review').length;
+  const revisionVideos = videos.filter(
+    v => v.status === 'Video Editing' && Boolean(v.revision_notes),
+  ).length;
+  const progressPct = totalVideos > 0 ? Math.round((doneVideos / totalVideos) * 100) : 0;
+
+  const completed = isProjectCompleted(project as unknown as MetricProject);
+  const daysLeft = completed ? null : daysUntil(project.due_date);
+  const dueTone = deadlineTone(daysLeft);
+
+  const category = normalizeCategory(project.project_category);
+  const categoryCfg = getCategoryConfig(category);
+  const workScope = normalizeWorkScope(project.work_scope, project.project_type);
+
+  const subtitleParts = Array.from(
+    new Set(
+      [
+        project.requester_name,
+        project.lecturers?.name,
+        project.prodi?.name,
+        project.prodi?.faculties?.name,
+      ].filter(Boolean),
+    ),
+  );
+
+  const feedbackRating = feedbackSubmission?.rating_final_product
+    ? Number(feedbackSubmission.rating_final_product)
+    : null;
 
   return (
-    <div className="p-8 max-w-7xl mx-auto">
-      <div className="mb-6">
-        <Link href="/" className="text-sm text-gray-600 hover:underline">← Back to Dashboard</Link>
-        <h1 className="text-4xl font-bold mt-2">{project.course_name}</h1>
-        <p className="text-lg text-gray-500">A project for {project.lecturers?.name}</p>
-      </div>
+    <div className="min-h-full bg-slate-100/90">
+      <div className="mx-auto w-full max-w-[1440px] px-5 py-6 sm:px-10 sm:py-8">
+        {/* PROJECT WORKSPACE HERO CARD */}
+        <header className="mb-7 overflow-hidden rounded-2xl border border-slate-300/80 bg-white shadow-md shadow-slate-900/[0.04]">
+          <div className="px-6 py-5 sm:px-7 sm:py-6">
+            {/* Top utility row: breadcrumb + pills + folder CTA */}
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <Link
+                href="/"
+                className="inline-flex items-center gap-1.5 text-sm font-medium text-slate-500 transition-colors hover:text-slate-900"
+              >
+                <ArrowLeft className="h-4 w-4" />
+                Back to Projects
+              </Link>
 
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
-        <div className="lg:col-span-2 space-y-8">
-          <div className="p-6 border border-gray-200 rounded-xl bg-white shadow-md hover:shadow-lg transition-shadow">
+              <div className="flex flex-wrap items-center gap-2">
+                <StatusBadge status={project.status || 'Active'} />
+                <span
+                  className={cn(
+                    'inline-flex items-center gap-1.5 rounded-full border px-3 py-0.5 text-xs font-semibold',
+                    categoryCfg.badgeClass,
+                  )}
+                >
+                  <Clapperboard className="h-3 w-3" />
+                  {categoryCfg.label}
+                </span>
+                {project.terms?.name && (
+                  <span className="rounded-full border border-slate-200 bg-slate-100 px-3 py-0.5 text-xs font-semibold text-slate-700">
+                    Term {project.terms.name}
+                  </span>
+                )}
+                {project.project_folder_url && (
+                  <a
+                    href={project.project_folder_url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1 text-xs font-semibold text-slate-700 shadow-2xs transition-colors hover:border-[var(--brand-border)] hover:bg-[var(--brand-soft)] hover:text-[color:var(--brand-ink)]"
+                  >
+                    Open Folder
+                    <ExternalLink className="h-3.5 w-3.5" />
+                  </a>
+                )}
+              </div>
+            </div>
+
+            {/* Course / Project title & context */}
+            <div className="mt-3.5">
+              <h1 className={TYPE.pageTitle}>{project.course_name}</h1>
+              {subtitleParts.length > 0 && (
+                <p className={cn('mt-1.5', TYPE.pageSubtitle)}>
+                  {subtitleParts.join(' · ')}
+                </p>
+              )}
+              {workScope.length > 0 && (
+                <div className="mt-3 flex flex-wrap items-center gap-1.5">
+                  {workScope.map(service => (
+                    <span
+                      key={service}
+                      className="rounded-full border border-slate-200 bg-slate-100/80 px-2.5 py-0.5 text-xs font-medium text-slate-700"
+                    >
+                      {service}
+                    </span>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+
+          {/* 4-column live snapshot strip */}
+          <div className="grid grid-cols-1 divide-y divide-slate-200/80 border-t border-slate-200/80 bg-slate-50/75 sm:grid-cols-2 sm:divide-y-0 lg:grid-cols-4 lg:divide-x">
+            {/* 1. Progress */}
+            <div className="px-6 py-3.5">
+              <div className="flex items-center justify-between text-xs font-semibold uppercase tracking-wide text-slate-500">
+                <span className="flex items-center gap-1.5">
+                  <Film className="h-3.5 w-3.5 text-slate-400" />
+                  Progress
+                </span>
+                {totalVideos > 0 && (
+                  <span className="tabular-nums text-slate-700">{progressPct}%</span>
+                )}
+              </div>
+              {totalVideos > 0 ? (
+                <>
+                  <p className="mt-1 text-sm font-semibold text-slate-900">
+                    {doneVideos} of {totalVideos} {totalVideos === 1 ? 'video' : 'videos'} completed
+                  </p>
+                  <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-slate-200/90">
+                    <div
+                      className={cn(
+                        'h-full rounded-full transition-all',
+                        doneVideos === totalVideos ? 'bg-emerald-500' : 'bg-[var(--brand)]',
+                      )}
+                      style={{ width: `${progressPct}%` }}
+                    />
+                  </div>
+                </>
+              ) : (
+                <>
+                  <p className="mt-1 text-sm font-semibold text-slate-900">
+                    {completed ? 'Completed' : project.status || 'Active'}
+                  </p>
+                  <p className="mt-0.5 text-xs text-slate-500">
+                    Tracked at project level · {workScope.length}{' '}
+                    {workScope.length === 1 ? 'service' : 'services'}
+                  </p>
+                </>
+              )}
+            </div>
+
+            {/* 2. Deadline (+ Event/Recording Date when present) */}
+            <div className="px-6 py-3.5 sm:border-l sm:border-slate-200/80 lg:border-l-0">
+              <div className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-slate-500">
+                <Calendar className="h-3.5 w-3.5 text-slate-400" />
+                Deadline
+              </div>
+              <p className="mt-1 text-sm font-semibold text-slate-900">
+                {formatDate(project.due_date)}
+              </p>
+              <p
+                className={cn(
+                  'mt-0.5 text-xs font-medium',
+                  completed
+                    ? 'text-emerald-700'
+                    : dueTone === 'critical'
+                      ? 'text-red-600'
+                      : dueTone === 'warning'
+                        ? 'text-amber-700'
+                        : 'text-slate-500',
+                )}
+              >
+                {completed ? 'Project completed' : deadlineLabel(daysLeft)}
+                {project.taping_date && (
+                  <span className="font-normal text-slate-500">
+                    {' · '}
+                    {categoryCfg.eventDateLabel}: {formatDate(project.taping_date)}
+                  </span>
+                )}
+              </p>
+            </div>
+
+            {/* 3. Review & Revisions */}
+            <div className="px-6 py-3.5 sm:border-t sm:border-slate-200/80 lg:border-t-0">
+              <div className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-slate-500">
+                <Clock className="h-3.5 w-3.5 text-slate-400" />
+                Review Queue
+              </div>
+              <p className="mt-1 text-sm font-semibold text-slate-900">
+                {revisionVideos > 0
+                  ? `${revisionVideos} awaiting revision`
+                  : inReviewVideos > 0
+                    ? `${inReviewVideos} in lecturer review`
+                    : 'No pending reviews'}
+              </p>
+              <p
+                className={cn(
+                  'mt-0.5 text-xs font-medium',
+                  revisionVideos > 0
+                    ? 'text-amber-700'
+                    : inReviewVideos > 0
+                      ? 'text-[color:var(--brand-ink)]'
+                      : 'text-slate-500',
+                )}
+              >
+                {revisionVideos > 0
+                  ? 'Lecturer requested changes'
+                  : inReviewVideos > 0
+                    ? 'Waiting on lecturer approval'
+                    : totalVideos > 0 && doneVideos === totalVideos
+                      ? 'All videos approved'
+                      : totalVideos === 0
+                        ? 'No video review queue'
+                        : 'In team production'}
+              </p>
+            </div>
+
+            {/* 4. Lecturer Feedback */}
+            <div className="px-6 py-3.5 sm:border-l sm:border-t sm:border-slate-200/80 lg:border-l-0 lg:border-t-0">
+              <div className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-slate-500">
+                <MessageSquare className="h-3.5 w-3.5 text-slate-400" />
+                Lecturer Feedback
+              </div>
+              {feedbackSubmission?.submitted_at ? (
+                <>
+                  <p className="mt-1 flex items-center gap-1.5 text-sm font-semibold text-emerald-700">
+                    <CheckCircle2 className="h-4 w-4" />
+                    Submitted
+                    {feedbackRating != null && (
+                      <span className="ml-1 inline-flex items-center gap-0.5 rounded bg-amber-50 px-1.5 py-0.5 text-xs font-semibold text-amber-700 ring-1 ring-amber-200">
+                        <Star className="h-3 w-3 fill-amber-400 text-amber-400" />
+                        {feedbackRating.toFixed(1)}
+                      </span>
+                    )}
+                  </p>
+                  <p className="mt-0.5 text-xs text-slate-500">
+                    {formatDate(feedbackSubmission.submitted_at)}
+                  </p>
+                </>
+              ) : feedbackSubmission?.submission_uuid ? (
+                <>
+                  <p className="mt-1 text-sm font-semibold text-slate-900">Link Active</p>
+                  <p className="mt-0.5 text-xs text-slate-500">Awaiting lecturer submission</p>
+                </>
+              ) : (
+                <>
+                  <p className="mt-1 text-sm font-semibold text-slate-500">
+                    {categoryCfg.showLecturerFeedbackByDefault ? 'Not Requested' : 'Optional'}
+                  </p>
+                  <p className="mt-0.5 text-xs text-slate-400">
+                    {categoryCfg.showLecturerFeedbackByDefault
+                      ? 'Generate link when ready'
+                      : `Optional for ${categoryCfg.shortLabel}`}
+                  </p>
+                </>
+              )}
+            </div>
+          </div>
+        </header>
+
+        {/* WORKSPACE 2-COLUMN BODY */}
+        <div className="grid grid-cols-1 items-start gap-8 lg:grid-cols-12">
+          <div className="space-y-6 lg:col-span-8">
             <EditProjectDetails
               project={project as ProjectType}
               masterLists={masterLists}
               userRole={userProfile?.role || ''}
             />
+            <VideoList
+              videos={videos}
+              projectId={project.id}
+              projectDueDate={project.due_date}
+              profiles={profiles || []}
+              assignments={project.project_assignments || []}
+            />
           </div>
-          <VideoList
-            videos={project.videos}
-            projectId={project.id}
-            profiles={profiles || []}
-            assignments={project.project_assignments || []}
-          />
-        </div>
 
-        <div className="lg:col-span-1 space-y-8">
-          <AssignedTeam
-            projectId={project.id}
-            assignments={project.project_assignments}
-            profiles={profiles || []}
-            workloadData={workloadData || []}
-            videos={project.videos || []}
-          />
-          <FeedbackManager projectId={project.id} feedbackSubmission={feedbackSubmission} videos={project.videos} />
-
-
-          {/* Feedback consolidated in FeedbackManager */}
+          <aside className="space-y-6 lg:col-span-4">
+            <AssignedTeam
+              projectId={project.id}
+              projectCategory={category}
+              assignments={project.project_assignments}
+              profiles={profiles || []}
+              workloadData={workloadData || []}
+              videos={videos}
+            />
+            <FeedbackManager
+              projectId={project.id}
+              feedbackSubmission={feedbackSubmission}
+              videos={videos}
+            />
+          </aside>
         </div>
       </div>
     </div>

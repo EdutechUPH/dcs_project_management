@@ -45,9 +45,9 @@ academic_year ──< term ──< project ──< video
 
 **`term`** is a teaching term such as `1251`. Its first three digits encode the year (`125` → 2025/2026), which is how terms were originally backfilled into years. **A term says which term a course is *for*, not when the work happened** — a project for 1261 can be produced during 1252. This distinction drives a lot of the scoping logic; see §13 of `AI_README.md`.
 
-**`project`** is one course's video production job. It belongs to a term, a lecturer and a prodi (study programme), which in turn belongs to a faculty.
+**`project`** is one unit of work for the team. Each project has a **Category** (`project_category`, curated in `src/lib/project-categories.ts`: `Course Video`, `Video Chapel`, `Podcast`, `Workshop`, `Event Documentation`, `Graphic Design`, `Social Media`) and a multi-select **Work Scope / Services** array (`work_scope`, e.g. `Taping`, `Video Editing`, `AI Video Editing`, `Audio Editing`, `Animation`, `Translation`, `Live Streaming`, `Event Documentation`, `Graphic Design`, `Materials Preparation`, `Presenting`, `Copywriting`). Every project belongs to a term (defaulting to the active academic year's term so non-course work appears in term KPI reports). Academic unit fields (`faculty_id`, `prodi_id`, `lecturer_id`) are required for `Course Video` and optional for non-course categories, which can record an optional free-text `requester_name` and event/recording date (`taping_date`).
 
-**`video`** is a single deliverable. This is the unit the team actually works in, and the unit editing credit attaches to.
+**`video`** is a single video deliverable. This is the unit the editing team works in, and the unit editing credit attaches to. Non-video projects (e.g. Graphic Design, live-stream-only Podcasts, photo-only Event Documentation, or Workshops without recording) may legitimately have zero rows in `videos` so existing video KPIs and runtime figures stay pure.
 
 **`feedback_submission`** is the lecturer's end-of-project survey, reached through a public slug URL. One per project. Its presence is *also* a completion signal — see §4.
 
@@ -83,7 +83,7 @@ Two client-side confirmation dialogs guard this too — one in `VideoEditForm.ts
 
 ### Every other role is per project
 
-Sound Engineers, Instructional Designers and Assistant Editors/Videographers have **no per-video column**. They are credited with every video in the projects they are assigned to.
+Sound Engineers, Instructional Designers, Assistant Editors/Videographers, Graphic Designers, Live Stream Operators, and Documenters / Photographers have **no per-video column**. They are credited at the project level (every video in their assigned projects, plus honest project-level counts when a project has zero videos).
 
 ### The consequence: never sum the two
 
@@ -160,8 +160,8 @@ src/
 │   ├── my-projects/          one person's work                    ← not yet rebuilt
 │   ├── workload/             capacity planning                    ← not yet rebuilt
 │   ├── projects/
-│   │   ├── [id]/             the main working screen (9 files)    ← not yet rebuilt
-│   │   ├── new/              intake form
+│   │   ├── [id]/             the main working screen (rebuilt on shared form primitives)
+│   │   ├── new/              adaptive intake form (category + services + smart roles)
 │   │   └── data-table/       the shared project table (DataTable + columns + ExpandedRow)
 │   ├── admin/                master data + user approval          ← not yet rebuilt
 │   ├── feedback/[slug]/      PUBLIC — the lecturer's survey, service-role client
@@ -171,12 +171,13 @@ src/
 │
 ├── components/
 │   ├── insight/              the design system — see §8
+│   ├── projects/             shared form & workspace primitives (`FormPrimitives.tsx`)
 │   ├── ui/                   shadcn primitives (19 files), unmodified
 │   ├── Sidebar, MobileHeader, CheckboxFilter, Pagination, ConfirmationModal
 │   └── AdminSidebar          (a separate, older design — see §11)
 │
 └── lib/
-    ├── dates.ts, roles.ts, nav.ts, academic-year.ts, constants.ts, types.ts, utils.ts
+    ├── dates.ts, roles.ts, nav.ts, academic-year.ts, project-categories.ts, constants.ts, types.ts, utils.ts
     ├── reports/metrics.ts    every reportable figure, once
     └── supabase/             the four clients above
 ```
@@ -196,6 +197,8 @@ Everything below exists because it was previously written two or more times and 
 | `lib/roles.ts` | `roleTheme`, `groupedProfiles`, `memberOptions` | The role colours drift between pages, and null-role profiles get silently folded into "Admins" instead of "Awaiting a role". |
 | `lib/academic-year.ts` | `getYearScope`, `inActiveYear`, `outOfYearTerm`, `shouldScopeToYear` | Terms matched by year *name* instead of id; out-of-year pills stop rendering. |
 | `lib/nav.ts` | `NAV_ITEMS`, `pageTitle`, `hidesAppChrome` | A page renamed in the sidebar keeps its old name in the mobile header. |
+| `lib/project-categories.ts` | `CATEGORY_CONFIGS`, `WORK_SERVICE_VALUES`, `shouldShowVideosFor`, `isTranslationOnlyProject`, `roleGroupsForCategory`, `deriveLegacyProjectType` | Category badges, recommended roles, translation runtime exclusions, or 0-video rules drift between intake, detail, dashboard, analytics, and reports. |
+| `components/projects/FormPrimitives.tsx` | Shared form cards, inputs, labels, type scale (`TYPE`), and `--brand` button classes | Font scale and card/input contrast drift between `/projects/new` and `/projects/[id]`. |
 | `components/insight/StatusBadge.tsx` | The one status→colour map | `Video Editing` renders blue in one table and purple in another. This happened; the map used to exist in four places. |
 
 **`deadlineFor(video, project)` deserves a special mention.** The rule is *a video's own `due_date`, else the project's*. Never re-inline the `?? project.due_date` fallback — the moment two places implement it, the on-time table and the deadline-risk card disagree and there is no way to tell which is right.
@@ -292,7 +295,7 @@ Three pages were rebuilt on the shared layer (`/`, `/analytics`, `/reports`). Fo
 
 **`/workload`** — drops everyone with no ongoing projects, so the one question it exists to answer ("who has room?") is unanswerable. `feedback_submission` is absent from its query, so it cannot apply the completion rule and genuinely disagrees with the dashboard. Private role-colour map, two private date implementations, and a project with zero videos is permanently "ongoing".
 
-**`/projects/[id]`** — no status, deadline, progress or breadcrumb in the header; always links back to `/` regardless of where you came from. The effective deadline and `delivered_at` are fetched and never rendered. `due_date_changes` is written on every reschedule and its rows are read nowhere. A failed save closes the form and toasts "Project details saved".
+**`/projects/[id]`** — rebuilt on the shared form primitives (`components/projects/FormPrimitives.tsx`), `lib/dates.ts`, `lib/reports/metrics.ts`, and `StatusBadge`, with a top hero status/progress/deadline strip, compact details card, and per-video editor/effective-deadline/`delivered_at` display. Remaining debt: always links back to `/` regardless of where you came from, and `due_date_changes` rows are written on reschedule but not yet displayed in the UI.
 
 **`/admin`** — no adoption of the shared layer at all. `AdminSidebar` is a fixed 256px `flex-shrink-0` aside with no responsive treatment, inside a second `flex h-screen` nested in the app shell: on a 375px phone that leaves roughly 7px of content width, plus two nested scrollers. The landing page shows no counts. Pending approvals are a corner badge whose card description is identical whether nobody or twelve people are waiting.
 

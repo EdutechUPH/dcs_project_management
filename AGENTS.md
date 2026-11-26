@@ -16,3 +16,11 @@ than no map, because it is believed.
 **Ask what I have in mind before proposing your own plan.** When I open with something broad — "let's improve the app today", "I want to work on big flows and small UI/UX" — start by asking what I already want to do. Do not survey the codebase, pick areas yourself, and hand me a menu of your options to choose from. I usually have specific ideas, and a plan built from your priorities instead of mine gets discarded.
 
 Offer your own suggestions after you've heard mine, or if I say I have no preference. This does not apply to concrete requests like "fix the filter on the workload page" — just do those.
+
+## Supabase is strictly read-only
+
+This is a live production database used daily for team KPI reporting. **Never mutate Supabase through MCP, the CLI, or scripts.**
+
+- **Allowed (read-only only):** Inspecting schema, tables, advisors, logs, and running strictly read-only `SELECT` / `EXPLAIN` (without `ANALYZE` on mutating CTEs) queries.
+- **Forbidden:** `apply_migration`, any `INSERT` / `UPDATE` / `DELETE` / `TRUNCATE` / `CREATE` / `ALTER` / `DROP` / `GRANT` / `REVOKE` via `execute_sql`, Edge Function or secret changes, branching, pausing, or restoring projects.
+- **How to propose DB changes:** Write an idempotent `.sql` script in the repo (or show the exact SQL in chat) so I can review and run it myself in the Supabase SQL Editor.

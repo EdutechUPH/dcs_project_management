@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 import { Profile } from '@/lib/types'; // Make sure this path is correct
+import { SPECIALIST_DEFAULT_ROLES } from '@/lib/project-categories';
 import { updateProfile } from '../../actions'; // Adjust path to actions
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -72,6 +73,26 @@ export function EditUserForm({ profile }: { profile: Profile }) {
                         <SelectItem value="Digital Content Specialist">Digital Content Specialist</SelectItem>
                     </SelectContent>
                 </Select>
+            </div>
+
+            <div className="space-y-2">
+                <Label htmlFor="default_project_role">Default Specialty (Auto-Assign)</Label>
+                <Select name="default_project_role" defaultValue={profile.default_project_role || 'none'}>
+                    <SelectTrigger>
+                        <SelectValue placeholder="None (assign manually)" />
+                    </SelectTrigger>
+                    <SelectContent>
+                        <SelectItem value="none">None (assign manually)</SelectItem>
+                        {SPECIALIST_DEFAULT_ROLES.map(role => (
+                            <SelectItem key={role} value={role}>
+                                {role}
+                            </SelectItem>
+                        ))}
+                    </SelectContent>
+                </Select>
+                <p className="text-xs text-gray-500">
+                    When exactly one staff member holds a specialty, they are auto-suggested on new project requests for matching services. If 2+ people share a specialty, no default is applied.
+                </p>
             </div>
 
             {message && (

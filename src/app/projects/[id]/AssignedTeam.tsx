@@ -1,14 +1,30 @@
 // src/app/projects/[id]/AssignedTeam.tsx
 'use client';
 
+import { useActionState, useMemo, useRef, useState } from 'react';
+import { Trash2, UserPlus, Users } from 'lucide-react';
 import { assignTeamMember, removeTeamMemberAssignment } from './actions';
 import SubmitButton from '@/components/SubmitButton';
-import { useActionState, useRef, useState } from 'react';
-import { useMemo } from 'react';
 import { type Assignment, type Profile, type Video } from '@/lib/types';
-import { MAIN_EDITOR_ROLE } from '@/lib/constants';
+import { MAIN_EDITOR_ROLE, PROJECT_ROLES } from '@/lib/constants';
+import { getCategoryConfig, roleGroupsForCategory } from '@/lib/project-categories';
+import { roleTheme } from '@/lib/roles';
+import { cn } from '@/lib/utils';
 import ConfirmationModal from '@/components/ConfirmationModal';
-import { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectTrigger, SelectValue } from '@/components/ui/select';
+import {
+  BRAND_BUTTON_CLASS,
+  FieldLabel,
+  FormSectionCard,
+} from '@/components/projects/FormPrimitives';
+import {
+  Select,
+  SelectContent,
+  SelectGroup,
+  SelectItem,
+  SelectLabel,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select';
 
 type Workload = {
   member_name: string;
@@ -17,6 +33,7 @@ type Workload = {
 
 type AssignedTeamProps = {
   projectId: number;
+  projectCategory?: string | null;
   assignments: Assignment[];
   profiles: Profile[];
   workloadData: Workload[];
@@ -26,11 +43,32 @@ type AssignedTeamProps = {
 
 const initialState = { message: '' };
 
-export default function AssignedTeam({ projectId, assignments, profiles, workloadData, videos }: AssignedTeamProps) {
+function getInitials(name: string) {
+  return name
+    .trim()
+    .split(/\s+/)
+    .slice(0, 2)
+    .map(w => w[0])
+    .join('')
+    .toUpperCase();
+}
+
+export default function AssignedTeam({
+  projectId,
+  projectCategory,
+  assignments,
+  profiles,
+  workloadData,
+  videos,
+}: AssignedTeamProps) {
+  const categoryCfg = getCategoryConfig(projectCategory);
+  const roleGroups = useMemo(
+    () => roleGroupsForCategory(projectCategory, PROJECT_ROLES),
+    [projectCategory],
+  );
   const assignMemberWithId = assignTeamMember.bind(null, projectId);
   const [state, formAction] = useActionState(assignMemberWithId, initialState);
 
-  // A separate state is needed for the remove action since each button is in its own form
   const [removeState, removeFormAction] = useActionState(removeTeamMemberAssignment, initialState);
 
   // ---------------------------------------------------------------------
@@ -38,7 +76,9 @@ export default function AssignedTeam({ projectId, assignments, profiles, workloa
   // submitted straight from the form — the dialog states the exact counts first.
   // ---------------------------------------------------------------------
   const assignFormRef = useRef<HTMLFormElement>(null);
-  const [pendingAssign, setPendingAssign] = useState<{ profileId: string; role: string } | null>(null);
+  const [pendingAssign, setPendingAssign] = useState<{ profileId: string; role: string } | null>(
+    null,
+  );
   const [reassignAll, setReassignAll] = useState(false);
   const [removeTarget, setRemoveTarget] = useState<Assignment | null>(null);
 
@@ -98,7 +138,9 @@ export default function AssignedTeam({ projectId, assignments, profiles, workloa
     : 0;
 
   const profilesByRole = useMemo(() => {
-    const workloadMap = new Map((workloadData || []).map(item => [item.member_name, item.active_videos]));
+    const workloadMap = new Map(
+      (workloadData || []).map(item => [item.member_name, item.active_videos]),
+    );
     const enriched = profiles.map(profile => ({
       ...profile,
       workload: workloadMap.get(profile.full_name) || 0,
@@ -110,124 +152,203 @@ export default function AssignedTeam({ projectId, assignments, profiles, workloa
       dcs: enriched.filter(p => p.role === 'Digital Content Specialist'),
       id: enriched.filter(p => p.role === 'Instructional Designer'),
       admin: enriched.filter(p => p.role === 'Admin'),
-      others: enriched.filter(p => !['Digital Content Specialist', 'Instructional Designer', 'Admin'].includes(p.role))
+      others: enriched.filter(
+        p => !['Digital Content Specialist', 'Instructional Designer', 'Admin'].includes(p.role),
+      ),
     };
   }, [profiles, workloadData]);
 
   const validAssignments = assignments.filter(a => a.profiles);
 
   return (
-    <div className="mt-8 lg:mt-0">
-      <h2 className="text-xl font-semibold mb-4">Assigned Team</h2>
-      <div className="p-6 border border-gray-200 rounded-xl bg-white shadow-md">
+    <>
+      <FormSectionCard
+        icon={<Users className="h-4.5 w-4.5" />}
+        title="Team Members"
+        accent="violet"
+        compact
+        badge={`${validAssignments.length} assigned`}
+      >
+        {/* Current Roster */}
+        <div className="space-y-2.5">
+          {validAssignments.length > 0 ? (
+            validAssignments.map(assignment => {
+              const theme = roleTheme(assignment.profiles.role);
+              return (
+                <div
+                  key={assignment.id}
+                  className="flex items-center justify-between gap-3 rounded-xl border border-slate-200/80 bg-slate-50/70 px-3.5 py-2.5"
+                >
+                  <div className="flex min-w-0 items-center gap-3">
+                    <span
+                      className={cn(
+                        'flex h-8 w-8 shrink-0 items-center justify-center rounded-full border text-xs font-semibold',
+                        theme.headingClass,
+                      )}
+                    >
+                      {getInitials(assignment.profiles.full_name)}
+                    </span>
+                    <div className="min-w-0">
+                      <p className="truncate text-sm font-semibold text-slate-900">
+                        {assignment.profiles.full_name}
+                      </p>
+                      <p className="truncate text-xs text-slate-500">{assignment.role}</p>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setRemoveTarget(assignment)}
+                    aria-label={`Remove ${assignment.profiles.full_name}`}
+                    className="rounded-lg p-1.5 text-slate-400 transition-colors hover:bg-red-50 hover:text-red-600"
+                  >
+                    <Trash2 className="h-4 w-4" />
+                  </button>
+                </div>
+              );
+            })
+          ) : (
+            <p className="rounded-xl border border-dashed border-slate-200 bg-slate-50/60 px-4 py-4 text-center text-sm text-slate-500">
+              No team members assigned yet.
+            </p>
+          )}
+          {removeState?.message && (
+            <p className="text-xs font-medium text-red-600">{removeState.message}</p>
+          )}
+        </div>
+
+        {/* Assign Member Form */}
         <form
           ref={assignFormRef}
           action={formAction}
           onSubmit={handleAssignSubmit}
-          className="grid grid-cols-1 gap-4 items-end mb-6 pb-6 border-b"
+          className="mt-5 space-y-3.5 border-t border-slate-200/80 pt-5"
         >
           {/* Read by assignTeamMember; only ever 'on' when ticked in the dialog. */}
           <input type="hidden" name="reassign_all" value={reassignAll ? 'on' : 'off'} />
+
           <div>
-            <label className="block text-sm font-medium text-gray-700 mb-1">Team Member</label>
-            <Select name="profile_id" required>
-              <SelectTrigger className="w-full bg-white">
-                <SelectValue placeholder="Select a member..." />
-              </SelectTrigger>
-              <SelectContent>
-                {profilesByRole.dcs.length > 0 && (
-                  <SelectGroup>
-                    <SelectLabel className="bg-blue-50/50 text-blue-800 font-bold border-b border-blue-100">Digital Content Specialists</SelectLabel>
-                    {profilesByRole.dcs.map(p => (
-                      <SelectItem key={p.id} value={p.id} className="data-[highlighted]:bg-blue-50 focus:bg-blue-50 focus:text-blue-900 transition-colors cursor-pointer pl-6 py-2">
-                        {p.full_name} <span className="text-muted-foreground ml-1">({p.workload} active videos)</span>
-                      </SelectItem>
-                    ))}
-                  </SelectGroup>
-                )}
-                {profilesByRole.id.length > 0 && (
-                  <SelectGroup>
-                    <SelectLabel className="bg-purple-50/50 text-purple-800 font-bold border-b border-purple-100 mt-2">Instructional Designers</SelectLabel>
-                    {profilesByRole.id.map(p => (
-                      <SelectItem key={p.id} value={p.id} className="data-[highlighted]:bg-purple-50 focus:bg-purple-50 focus:text-purple-900 transition-colors cursor-pointer pl-6 py-2">
-                        {p.full_name} <span className="text-muted-foreground ml-1">({p.workload} active videos)</span>
-                      </SelectItem>
-                    ))}
-                  </SelectGroup>
-                )}
-                {profilesByRole.admin.length > 0 && (
-                  <SelectGroup>
-                    <SelectLabel className="bg-yellow-50/50 text-yellow-800 font-bold border-b border-yellow-100 mt-2">Admins</SelectLabel>
-                    {profilesByRole.admin.map(p => (
-                      <SelectItem key={p.id} value={p.id} className="data-[highlighted]:bg-yellow-50 focus:bg-yellow-50 focus:text-yellow-900 transition-colors cursor-pointer pl-6 py-2">
-                        {p.full_name} <span className="text-muted-foreground ml-1">({p.workload} active videos)</span>
-                      </SelectItem>
-                    ))}
-                  </SelectGroup>
-                )}
-              </SelectContent>
-            </Select>
+            <FieldLabel>Team Member</FieldLabel>
+            <div className="mt-1.5">
+              <Select name="profile_id" required>
+                <SelectTrigger className="h-10 w-full rounded-lg border-slate-300 bg-slate-50/60 text-sm shadow-2xs hover:bg-white">
+                  <SelectValue placeholder="Select a member…" />
+                </SelectTrigger>
+                <SelectContent>
+                  {profilesByRole.dcs.length > 0 && (
+                    <SelectGroup>
+                      <SelectLabel className="border-b border-blue-100 bg-blue-50/50 font-bold text-blue-800">
+                        Digital Content Specialists
+                      </SelectLabel>
+                      {profilesByRole.dcs.map(p => (
+                        <SelectItem
+                          key={p.id}
+                          value={p.id}
+                          className="cursor-pointer py-2 pl-6 transition-colors focus:bg-blue-50 focus:text-blue-900 data-[highlighted]:bg-blue-50"
+                        >
+                          {p.full_name}{' '}
+                          <span className="ml-1 text-muted-foreground">
+                            ({p.workload} active videos)
+                          </span>
+                        </SelectItem>
+                      ))}
+                    </SelectGroup>
+                  )}
+                  {profilesByRole.id.length > 0 && (
+                    <SelectGroup>
+                      <SelectLabel className="mt-2 border-b border-purple-100 bg-purple-50/50 font-bold text-purple-800">
+                        Instructional Designers
+                      </SelectLabel>
+                      {profilesByRole.id.map(p => (
+                        <SelectItem
+                          key={p.id}
+                          value={p.id}
+                          className="cursor-pointer py-2 pl-6 transition-colors focus:bg-purple-50 focus:text-purple-900 data-[highlighted]:bg-purple-50"
+                        >
+                          {p.full_name}{' '}
+                          <span className="ml-1 text-muted-foreground">
+                            ({p.workload} active videos)
+                          </span>
+                        </SelectItem>
+                      ))}
+                    </SelectGroup>
+                  )}
+                  {profilesByRole.admin.length > 0 && (
+                    <SelectGroup>
+                      <SelectLabel className="mt-2 border-b border-yellow-100 bg-yellow-50/50 font-bold text-yellow-800">
+                        Admins
+                      </SelectLabel>
+                      {profilesByRole.admin.map(p => (
+                        <SelectItem
+                          key={p.id}
+                          value={p.id}
+                          className="cursor-pointer py-2 pl-6 transition-colors focus:bg-yellow-50 focus:text-yellow-900 data-[highlighted]:bg-yellow-50"
+                        >
+                          {p.full_name}{' '}
+                          <span className="ml-1 text-muted-foreground">
+                            ({p.workload} active videos)
+                          </span>
+                        </SelectItem>
+                      ))}
+                    </SelectGroup>
+                  )}
+                </SelectContent>
+              </Select>
+            </div>
           </div>
+
           <div>
-            <label className="block text-sm font-medium text-gray-700">Project Role</label>
-            <Select name="role" required>
-              <SelectTrigger className="mt-1 w-full bg-white">
-                <SelectValue placeholder="Select a role..." />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectGroup>
-                  <SelectLabel className="bg-purple-50/50 text-purple-800 font-bold border-b border-purple-100">Instructional Designer</SelectLabel>
-                  <SelectItem value="Instructional Designer" className="data-[highlighted]:bg-purple-50 focus:bg-purple-50 focus:text-purple-900 transition-colors cursor-pointer pl-6 py-2">
-                    Instructional Designer
-                  </SelectItem>
-                </SelectGroup>
-                <SelectGroup>
-                  <SelectLabel className="bg-blue-50/50 text-blue-800 font-bold border-b border-blue-100 mt-2">Digital Content Specialists</SelectLabel>
-                  <SelectItem value="Main Editor / Videographer" className="data-[highlighted]:bg-blue-50 focus:bg-blue-50 focus:text-blue-900 transition-colors cursor-pointer pl-6 py-2">
-                    Main Editor / Videographer
-                  </SelectItem>
-                  <SelectItem value="Assistant Editor" className="data-[highlighted]:bg-blue-50 focus:bg-blue-50 focus:text-blue-900 transition-colors cursor-pointer pl-6 py-2">
-                    Assistant Editor
-                  </SelectItem>
-                  <SelectItem value="Assistant Videographer" className="data-[highlighted]:bg-blue-50 focus:bg-blue-50 focus:text-blue-900 transition-colors cursor-pointer pl-6 py-2">
-                    Assistant Videographer
-                  </SelectItem>
-                  <SelectItem value="Sound Engineer" className="data-[highlighted]:bg-blue-50 focus:bg-blue-50 focus:text-blue-900 transition-colors cursor-pointer pl-6 py-2">
-                    Sound Engineer
-                  </SelectItem>
-                </SelectGroup>
-              </SelectContent>
-            </Select>
+            <FieldLabel>Project Role</FieldLabel>
+            <div className="mt-1.5">
+              <Select name="role" required>
+                <SelectTrigger className="h-10 w-full rounded-lg border-slate-300 bg-slate-50/60 text-sm shadow-2xs hover:bg-white">
+                  <SelectValue placeholder="Select a role…" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectGroup>
+                    <SelectLabel className="border-b border-blue-100 bg-blue-50/60 font-bold text-blue-800">
+                      Recommended for {categoryCfg.shortLabel}
+                    </SelectLabel>
+                    {roleGroups.recommended.map(role => (
+                      <SelectItem
+                        key={role}
+                        value={role}
+                        className="cursor-pointer py-2 pl-6 transition-colors focus:bg-blue-50 focus:text-blue-900 data-[highlighted]:bg-blue-50"
+                      >
+                        {role}
+                      </SelectItem>
+                    ))}
+                  </SelectGroup>
+                  {roleGroups.other.length > 0 && (
+                    <SelectGroup>
+                      <SelectLabel className="mt-2 border-b border-slate-200 bg-slate-50 font-bold text-slate-600">
+                        Other Roles
+                      </SelectLabel>
+                      {roleGroups.other.map(role => (
+                        <SelectItem
+                          key={role}
+                          value={role}
+                          className="cursor-pointer py-2 pl-6 transition-colors focus:bg-slate-100 data-[highlighted]:bg-slate-100"
+                        >
+                          {role}
+                        </SelectItem>
+                      ))}
+                    </SelectGroup>
+                  )}
+                </SelectContent>
+              </Select>
+            </div>
           </div>
-          <SubmitButton className="bg-gray-800 text-white rounded-md shadow-sm py-2 px-4 hover:bg-gray-700 disabled:bg-gray-400" pendingText="Assigning...">
+
+          <SubmitButton
+            className={cn(BRAND_BUTTON_CLASS, 'w-full py-2.5 text-sm')}
+            pendingText="Assigning…"
+          >
+            <UserPlus className="h-4 w-4" />
             Assign Member
           </SubmitButton>
-          {state?.message && <p className="text-sm text-red-500 mt-2">{state.message}</p>}
+          {state?.message && <p className="text-xs font-medium text-red-600">{state.message}</p>}
         </form>
-
-        <div className="space-y-3">
-          {validAssignments.length > 0 ? (
-            validAssignments.map(assignment => (
-              <div key={assignment.id} className="flex justify-between items-center">
-                <div>
-                  <p className="font-medium">{assignment.profiles.full_name}</p>
-                  <p className="text-sm text-gray-500">{assignment.role}</p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setRemoveTarget(assignment)}
-                  className="text-sm text-red-600 hover:underline"
-                >
-                  Remove
-                </button>
-              </div>
-            ))
-          ) : (
-            <p className="text-center text-gray-500">No team members assigned yet.</p>
-          )}
-        </div>
-        {removeState?.message && <p className="text-sm text-red-500 mt-2">{removeState.message}</p>}
-      </div>
+      </FormSectionCard>
 
       {/* One hidden form drives whichever removal was confirmed, so the dialog owns the decision. */}
       <form ref={removeFormRef} action={removeFormAction} className="hidden">
@@ -269,14 +390,16 @@ export default function AssignedTeam({ projectId, assignments, profiles, workloa
                   will be <span className="font-medium">left unchanged</span>.
                 </li>
               )}
-              {creditBreakdown.noEditor === 0 && othersCredited.length === 0 && alreadyTheirs === 0 && (
-                <li>This project has no videos yet, so nothing changes until videos are added.</li>
-              )}
+              {creditBreakdown.noEditor === 0 &&
+                othersCredited.length === 0 &&
+                alreadyTheirs === 0 && (
+                  <li>This project has no videos yet, so nothing changes until videos are added.</li>
+                )}
             </ul>
             {creditBreakdown.noEditor === 0 && othersTotal > 0 && !reassignAll && (
               <p className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-amber-900">
-                Every video already has an editor, so <strong>{pendingName}</strong> would be credited
-                with nothing. Tick the box below if this is a hand-over.
+                Every video already has an editor, so <strong>{pendingName}</strong> would be
+                credited with nothing. Tick the box below if this is a hand-over.
               </p>
             )}
           </>
@@ -292,13 +415,13 @@ export default function AssignedTeam({ projectId, assignments, profiles, workloa
             />
             <span className="text-gray-700">
               <span className="font-medium text-gray-900">
-                Also reassign the {othersTotal} {othersTotal === 1 ? 'video' : 'videos'} credited to
-                someone else
+                Also reassign the {othersTotal} {othersTotal === 1 ? 'video' : 'videos'} credited
+                to someone else
               </span>
               <span className="mt-0.5 block text-xs text-gray-500">
-                Use this for a hand-over. It moves credit for work {othersCredited.map(([id]) => nameOf(id)).join(', ')}{' '}
-                may have already done, and cannot be undone from here — each video would have to be
-                set back by hand.
+                Use this for a hand-over. It moves credit for work{' '}
+                {othersCredited.map(([id]) => nameOf(id)).join(', ')} may have already done, and
+                cannot be undone from here — each video would have to be set back by hand.
               </span>
             </span>
           </label>
@@ -315,26 +438,26 @@ export default function AssignedTeam({ projectId, assignments, profiles, workloa
         description={
           <>
             <p>
-              This removes their <span className="font-medium text-gray-900">{removeTarget?.role}</span>{' '}
-              assignment on this project.
+              This removes their{' '}
+              <span className="font-medium text-gray-900">{removeTarget?.role}</span> assignment on
+              this project.
             </p>
-            {removeTarget?.role === MAIN_EDITOR_ROLE && (
-              removeVideoCount > 0 ? (
+            {removeTarget?.role === MAIN_EDITOR_ROLE &&
+              (removeVideoCount > 0 ? (
                 <p className="rounded-lg bg-gray-50 p-3 text-gray-700">
-                  {removeVideoCount} {removeVideoCount === 1 ? 'video stays' : 'videos stay'} credited
-                  to them, which is deliberate — they may have done that work. To move the credit,
-                  assign a new main editor and tick the reassign option, or change the editor on each
-                  video.
+                  {removeVideoCount} {removeVideoCount === 1 ? 'video stays' : 'videos stay'}{' '}
+                  credited to them, which is deliberate — they may have done that work. To move the
+                  credit, assign a new main editor and tick the reassign option, or change the
+                  editor on each video.
                 </p>
               ) : (
                 <p className="rounded-lg bg-gray-50 p-3 text-gray-700">
                   No video is credited to them, so no editing credit changes.
                 </p>
-              )
-            )}
+              ))}
           </>
         }
       />
-    </div>
+    </>
   );
 }

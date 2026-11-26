@@ -11,29 +11,39 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
-} from "@/components/ui/dialog";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import { Button } from "@/components/ui/button";
+} from '@/components/ui/dialog';
+import { Button } from '@/components/ui/button';
+import { cn } from '@/lib/utils';
+import {
+  BRAND_BUTTON_CLASS,
+  FIELD_INPUT_CLASS,
+  FieldLabel,
+} from '@/components/projects/FormPrimitives';
 
 type AddLecturerModalProps = {
-  faculties: { id: number, name: string }[];
+  faculties: { id: number; name: string }[];
+  defaultFacultyId?: string;
   onClose: () => void;
   onLecturerAdded: () => void;
 };
 
-export default function AddLecturerModal({ faculties, onClose, onLecturerAdded }: AddLecturerModalProps) {
+export default function AddLecturerModal({
+  faculties,
+  defaultFacultyId,
+  onClose,
+  onLecturerAdded,
+}: AddLecturerModalProps) {
   const formRef = useRef<HTMLFormElement>(null);
   const [error, setError] = useState<string | null>(null);
   const [isPending, startTransition] = useTransition();
 
-  // State for the multi-select dropdown
-  const [selectedFaculties, setSelectedFaculties] = useState<string[]>([]);
+  const [selectedFaculties, setSelectedFaculties] = useState<string[]>(
+    defaultFacultyId ? [defaultFacultyId] : [],
+  );
 
   const facultyOptions = faculties.map(f => ({ value: f.id.toString(), label: f.name }));
 
   const handleSubmit = async (formData: FormData) => {
-    // Append the selected faculty IDs to the form data before submitting
     selectedFaculties.forEach(id => {
       formData.append('faculty_ids', id);
     });
@@ -52,65 +62,95 @@ export default function AddLecturerModal({ faculties, onClose, onLecturerAdded }
   };
 
   return (
-    <Dialog open={true} onOpenChange={(open) => !open && onClose()}>
-      <DialogContent className="sm:max-w-[425px]">
+    <Dialog open={true} onOpenChange={open => !open && onClose()}>
+      <DialogContent className="sm:max-w-[440px]">
         <DialogHeader>
-          <DialogTitle>Add New Lecturer</DialogTitle>
+          <DialogTitle className="text-slate-900">Add New Lecturer</DialogTitle>
           <DialogDescription>
-            Enter the lecturer's details and assign them to one or more faculties.
+            Enter the lecturer&apos;s details and assign them to one or more faculties.
           </DialogDescription>
         </DialogHeader>
-        <form ref={formRef} action={handleSubmit} className="space-y-4 py-2">
-          <div className="space-y-2">
-            <Label htmlFor="name">Full Name</Label>
-            <Input id="name" name="name" required placeholder="e.g. Dr. Jane Doe" />
+        <form ref={formRef} action={handleSubmit} className="space-y-4 py-1">
+          <div>
+            <FieldLabel htmlFor="name" required>
+              Full Name
+            </FieldLabel>
+            <input
+              id="name"
+              name="name"
+              required
+              placeholder="e.g. Dr. Jane Doe"
+              className={cn(FIELD_INPUT_CLASS, 'mt-1.5')}
+            />
           </div>
-          <div className="space-y-2">
-            <Label htmlFor="email">Email (Optional)</Label>
-            <Input id="email" name="email" type="email" placeholder="jane@university.edu" />
+          <div>
+            <FieldLabel htmlFor="email" hint="(optional)">
+              Email
+            </FieldLabel>
+            <input
+              id="email"
+              name="email"
+              type="email"
+              placeholder="jane@uph.edu"
+              className={cn(FIELD_INPUT_CLASS, 'mt-1.5')}
+            />
           </div>
-          <div className="space-y-2">
-            <Label>Assign to Faculty(s)</Label>
-            <div className="border rounded-md p-3 max-h-48 overflow-y-auto space-y-2 bg-white">
-              {facultyOptions.map((faculty) => (
-                <div key={faculty.value} className="flex items-center space-x-2">
-                  <input
-                    type="checkbox"
-                    id={`faculty-${faculty.value}`}
-                    checked={selectedFaculties.includes(faculty.value)}
-                    onChange={(e) => {
-                      if (e.target.checked) {
-                        setSelectedFaculties([...selectedFaculties, faculty.value]);
-                      } else {
-                        setSelectedFaculties(selectedFaculties.filter(id => id !== faculty.value));
-                      }
-                    }}
-                    className="h-4 w-4 rounded border-gray-300 text-black focus:ring-black"
-                  />
+          <div>
+            <FieldLabel>Assign to Faculty</FieldLabel>
+            <div className="mt-1.5 max-h-48 space-y-1.5 overflow-y-auto rounded-xl border border-slate-200 bg-slate-50/50 p-2.5">
+              {facultyOptions.map(faculty => {
+                const checked = selectedFaculties.includes(faculty.value);
+                return (
                   <label
+                    key={faculty.value}
                     htmlFor={`faculty-${faculty.value}`}
-                    className="text-sm cursor-pointer select-none"
+                    className={cn(
+                      'flex cursor-pointer select-none items-center gap-2.5 rounded-lg px-2.5 py-2 text-sm transition-colors',
+                      checked
+                        ? 'bg-[var(--brand-soft)] font-medium text-[color:var(--brand-ink)] ring-1 ring-[var(--brand-border)]'
+                        : 'bg-white text-slate-700 hover:bg-slate-100/70',
+                    )}
                   >
-                    {faculty.label}
+                    <input
+                      type="checkbox"
+                      id={`faculty-${faculty.value}`}
+                      checked={checked}
+                      onChange={e => {
+                        if (e.target.checked) {
+                          setSelectedFaculties([...selectedFaculties, faculty.value]);
+                        } else {
+                          setSelectedFaculties(
+                            selectedFaculties.filter(id => id !== faculty.value),
+                          );
+                        }
+                      }}
+                      className="h-4 w-4 rounded border-slate-300 accent-[var(--brand)]"
+                    />
+                    <span>{faculty.label}</span>
                   </label>
-                </div>
-              ))}
+                );
+              })}
             </div>
             {selectedFaculties.length === 0 && (
-              <p className="text-[0.8rem] text-muted-foreground">
-                At least one faculty is recommended.
+              <p className="mt-1.5 text-xs text-slate-400">
+                At least one faculty is recommended so the lecturer appears in this dropdown.
               </p>
             )}
           </div>
-          {error && <p className="text-sm text-red-500 font-medium">{error}</p>}
+          {error && (
+            <p className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs font-medium text-red-700">
+              {error}
+            </p>
+          )}
 
-          <DialogFooter className="pt-4">
+          <DialogFooter className="gap-2 pt-2">
             <Button type="button" variant="outline" onClick={onClose}>
               Cancel
             </Button>
             <SubmitButton
-              className="bg-black text-white hover:bg-gray-800"
-              pendingText="Saving..."
+              disabled={isPending}
+              className={BRAND_BUTTON_CLASS}
+              pendingText="Saving…"
             >
               Save Lecturer
             </SubmitButton>

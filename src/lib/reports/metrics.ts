@@ -20,6 +20,7 @@
 
 import { endOfDay, parseISO } from 'date-fns';
 import { deadlineFor } from '@/lib/dates';
+import { normalizeCategory, type ProjectCategory } from '@/lib/project-categories';
 
 // ---------------------------------------------------------------------------
 // Row shapes — the minimum each calculation needs, so callers can select narrowly
@@ -45,6 +46,10 @@ export interface MetricProject {
     due_date?: string | null;
     term_id?: number | string | null;
     faculty_id?: number | string | null;
+    project_type?: string | null;
+    project_category?: string | null;
+    work_scope?: string[] | null;
+    requester_name?: string | null;
     faculties?: { name?: string | null } | null;
     prodi?: { name?: string | null } | null;
     lecturers?: { name?: string | null } | null;
@@ -209,7 +214,7 @@ export function editorCredit(projects: MetricProject[], profileId: string): Edit
             else if (isVideoInProduction(video, project)) row.inProduction++;
             byProject.set(project.id, row);
 
-            const faculty = project.faculties?.name;
+            const faculty = project.faculties?.name ?? project.requester_name;
             if (faculty) faculties.add(faculty);
         }
     }
@@ -280,7 +285,7 @@ export function projectRoleCredit(
         videosInProduction += inProduction;
         rows.push({ project, completed, inProduction });
 
-        const faculty = project.faculties?.name;
+        const faculty = project.faculties?.name ?? project.requester_name;
         if (faculty) faculties.add(faculty);
     }
 
@@ -452,5 +457,49 @@ export function satisfaction(projects: MetricProject[]): SatisfactionSummary {
         flaggedImprovement: rated.filter(r => r.feedback.needs_improvement).length,
         categories,
     };
+}
+
+// ---------------------------------------------------------------------------
+// Project categories (all work, including 0-video projects like Graphic Design)
+// ---------------------------------------------------------------------------
+
+export interface CategorySummaryRow {
+    category: ProjectCategory;
+    projects: number;
+    completedProjects: number;
+    ongoingProjects: number;
+    videosCompleted: number;
+    videosInProduction: number;
+}
+
+/** Break a list of projects down by `project_category`, largest count first. */
+export function projectsByCategory(projects: MetricProject[]): CategorySummaryRow[] {
+    const map = new Map<ProjectCategory, CategorySummaryRow>();
+
+    for (const project of projects) {
+        const category = normalizeCategory(project.project_category);
+        const row = map.get(category) ?? {
+            category,
+            projects: 0,
+            completedProjects: 0,
+            ongoingProjects: 0,
+            videosCompleted: 0,
+            videosInProduction: 0,
+        };
+        row.projects++;
+        if (isProjectCompleted(project)) row.completedProjects++;
+        else if (isProjectOngoing(project)) row.ongoingProjects++;
+
+        for (const video of project.videos ?? []) {
+            if (isVideoCompleted(video)) row.videosCompleted++;
+            else if (isVideoInProduction(video, project)) row.videosInProduction++;
+        }
+
+        map.set(category, row);
+    }
+
+    return [...map.values()].sort(
+        (a, b) => b.projects - a.projects || b.videosCompleted - a.videosCompleted,
+    );
 }
 

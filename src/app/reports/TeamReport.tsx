@@ -22,6 +22,7 @@ import {
     isVideoCompleted,
     isVideoInProduction,
     projectRoleCredit,
+    projectsByCategory,
     runtimeMinutes,
     satisfaction,
     summarisePunctuality,
@@ -147,14 +148,22 @@ export default function TeamReport({ projects, members, termNames, generatedAt }
     // One group, not two. Somebody who is both on the same project would otherwise appear
     // twice with the same videos counted under each title.
     const assistantRows = roleGroup(['Assistant Editor', 'Assistant Videographer']);
+    const specialistRows = roleGroup([
+        'Graphic Designer',
+        'Live Stream Operator',
+        'Documenter / Photographer',
+    ]);
     const designerRows = roleGroup(['Instructional Designer']);
 
     const contributorCount = new Set([
         ...editors.map(e => e.member.id),
         ...soundRows.map(r => r.member.id),
         ...assistantRows.map(r => r.member.id),
+        ...specialistRows.map(r => r.member.id),
         ...designerRows.map(r => r.member.id),
     ]).size;
+
+    const categories = projectsByCategory(projects);
 
     // -----------------------------------------------------------------------
     // Quality and record-keeping
@@ -221,6 +230,25 @@ export default function TeamReport({ projects, members, termNames, generatedAt }
                             />
                         </div>
                     </section>
+
+                    {categories.length > 1 && (
+                        <section className="report-block rounded border border-gray-200 px-4 py-3">
+                            <SectionTitle>Projects by category</SectionTitle>
+                            <div className="mt-2.5 grid grid-cols-3 gap-2 text-[8.5pt]">
+                                {categories.map(row => (
+                                    <div
+                                        key={row.category}
+                                        className="flex items-baseline justify-between rounded bg-gray-50 px-2.5 py-1.5"
+                                    >
+                                        <span className="truncate text-gray-700">{row.category}</span>
+                                        <span className="ml-2 font-semibold tabular-nums text-gray-900">
+                                            {row.projects}
+                                        </span>
+                                    </div>
+                                ))}
+                            </div>
+                        </section>
+                    )}
 
                     <section className="report-block">
                         <SectionTitle>Faculties served</SectionTitle>
@@ -326,6 +354,13 @@ export default function TeamReport({ projects, members, termNames, generatedAt }
                         rows={assistantRows}
                         termProjects={projects.length}
                         // Two roles in one group, so each person's own title is worth naming.
+                        showHeldRoles
+                    />
+
+                    <RoleGroup
+                        title="Design, live streaming & event coverage"
+                        rows={specialistRows}
+                        termProjects={projects.length}
                         showHeldRoles
                     />
 

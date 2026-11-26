@@ -18,6 +18,7 @@ import { useReportFilterStatus } from '@/components/insight/FilterStatus';
 type Option = { value: string; label: string; group?: string; groupOrder?: number; groupClass?: string };
 
 type FilterControlsProps = {
+  categories: Option[];
   faculties: Option[];
   prodi: Option[];
   lecturers: Option[];
@@ -41,10 +42,11 @@ type FilterControlsProps = {
   totalCount: number;
 };
 
-/** The five dimension filters, in the order they appear. */
-type DimensionKey = 'faculties' | 'prodi' | 'lecturers' | 'terms' | 'editors';
+/** The six dimension filters, in the order they appear. */
+type DimensionKey = 'categories' | 'faculties' | 'prodi' | 'lecturers' | 'terms' | 'editors';
 
 const DIMENSION_LABELS: Record<DimensionKey, string> = {
+  categories: 'Category',
   faculties: 'Faculty',
   prodi: 'Program',
   lecturers: 'Lecturer',
@@ -66,6 +68,7 @@ const DATE_PRESETS: DatePreset[] = [
 const fmt = (date: Date) => format(date, 'yyyy-MM-dd');
 
 export default function AnalyticsFilters({
+  categories,
   faculties,
   prodi,
   lecturers,
@@ -83,8 +86,8 @@ export default function AnalyticsFilters({
   const [dateOpen, setDateOpen] = useState(false);
 
   const optionsFor: Record<DimensionKey, Option[]> = useMemo(
-    () => ({ faculties, prodi, lecturers, terms, editors }),
-    [faculties, prodi, lecturers, terms, editors]
+    () => ({ categories, faculties, prodi, lecturers, terms, editors }),
+    [categories, faculties, prodi, lecturers, terms, editors]
   );
 
   // ---------------------------------------------------------------------
@@ -96,6 +99,7 @@ export default function AnalyticsFilters({
     to: searchParams.get('to') ? new Date(searchParams.get('to')!) : undefined,
   });
   const [selected, setSelected] = useState<Record<DimensionKey, string[]>>({
+    categories: searchParams.get('categories')?.split(',').filter(Boolean) || [],
     faculties: searchParams.get('faculties')?.split(',').filter(Boolean) || [],
     prodi: searchParams.get('prodi')?.split(',').filter(Boolean) || [],
     lecturers: searchParams.get('lecturers')?.split(',').filter(Boolean) || [],
@@ -201,8 +205,9 @@ export default function AnalyticsFilters({
 
   const clearAll = () => {
     setDate(undefined);
-    setSelected({ faculties: [], prodi: [], lecturers: [], terms: [], editors: [] });
-    push(buildParams({ date: undefined, selected: { faculties: [], prodi: [], lecturers: [], terms: [], editors: [] }, groupBy }));
+    const empty = { categories: [], faculties: [], prodi: [], lecturers: [], terms: [], editors: [] };
+    setSelected(empty);
+    push(buildParams({ date: undefined, selected: empty, groupBy }));
   };
 
   // ---------------------------------------------------------------------
@@ -375,6 +380,7 @@ export default function AnalyticsFilters({
 
             <span aria-hidden className="hidden h-5 w-px bg-gray-200 lg:block" />
 
+            <CheckboxFilter title="Category" options={categories} selected={selected.categories} onChange={v => setDimension('categories', v)} onOpenChange={handlePanelOpenChange} />
             <CheckboxFilter title="Faculties" options={faculties} selected={selected.faculties} onChange={v => setDimension('faculties', v)} onOpenChange={handlePanelOpenChange} />
             <CheckboxFilter title="Programs" options={prodi} selected={selected.prodi} onChange={v => setDimension('prodi', v)} onOpenChange={handlePanelOpenChange} />
             <CheckboxFilter title="Lecturers" options={lecturers} selected={selected.lecturers} onChange={v => setDimension('lecturers', v)} onOpenChange={handlePanelOpenChange} />
@@ -396,7 +402,7 @@ export default function AnalyticsFilters({
                 <SelectItem value="lecturer">Lecturer</SelectItem>
                 <SelectItem value="term">Term</SelectItem>
                 <SelectItem value="editor">Editor</SelectItem>
-                <SelectItem value="type">Work type</SelectItem>
+                <SelectItem value="type">Category</SelectItem>
               </SelectContent>
             </Select>
 

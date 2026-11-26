@@ -38,7 +38,7 @@ export const FACULTY_COLOURS = SERIES.slice(2);
 export function buildFacultyColours(projects: MetricProject[]): Map<string, string> {
     const counts = new Map<string, number>();
     for (const project of projects) {
-        const name = project.faculties?.name ?? 'Unassigned';
+        const name = project.faculties?.name ?? project.requester_name ?? 'Unassigned';
         counts.set(name, (counts.get(name) ?? 0) + (project.videos ?? []).length);
     }
 
@@ -58,7 +58,7 @@ export function facultySplit(
 ): FacultySlice[] {
     const counts = new Map<string, number>();
     for (const { project, videos } of rows) {
-        const name = project.faculties?.name ?? 'Unassigned';
+        const name = project.faculties?.name ?? project.requester_name ?? 'Unassigned';
         counts.set(name, (counts.get(name) ?? 0) + videos);
     }
 

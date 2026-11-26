@@ -39,7 +39,7 @@ export default async function ReportsPage({
             ? supabase
                 .from('projects')
                 .select(`
-                    id, course_name, status, due_date, term_id, faculty_id,
+                    id, course_name, status, due_date, term_id, faculty_id, project_type, project_category, work_scope, requester_name,
                     faculties ( name ), prodi ( name ), lecturers ( name ), terms ( name ),
                     videos ( * ),
                     project_assignments ( profile_id, role ),

@@ -22,6 +22,7 @@ export interface Profile {
   full_name: string;
   role: 'Admin' | 'Instructional Designer' | 'Digital Content Specialist';
   email?: string;
+  default_project_role?: string | null;
   project_assignments?: Assignment[]; // 👈 add this line here
 }
 
@@ -62,16 +63,33 @@ export interface FeedbackSubmission {
   submitted_at: string | null;
 }
 
+export interface DesignSpecs {
+  output_medium?: 'Digital' | 'Print' | 'Digital & Print' | '';
+  dimensions?: string;
+  deliverable_count?: number | null;
+  target_channel?: string;
+  reference_url?: string;
+  copy_notes?: string;
+}
+
 export interface Project {
   id: number;
   created_at: string; // Added requested date
   course_name: string;
   due_date: string;
   notes: string | null;
-  term_id: number;
-  faculty_id: number;
-  prodi_id: number;
-  lecturer_id: number;
+  term_id: number | null;
+  faculty_id: number | null;
+  prodi_id: number | null;
+  lecturer_id: number | null;
+  project_type?: string | null;
+  project_category?: string | null;
+  work_scope?: string[] | null;
+  requester_name?: string | null;
+  taping_date?: string | null;
+  taping_end_date?: string | null;
+  design_types?: string[] | null;
+  design_specs?: DesignSpecs | null;
   lecturers: { name: string } | null;
   prodi: { name: string, faculties?: { name: string } | null } | null;
   terms: { name: string } | null;

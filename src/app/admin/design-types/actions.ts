@@ -1,0 +1,70 @@
+'use server';
+
+import { createClient } from '@/lib/supabase/server';
+import { revalidatePath } from 'next/cache';
+
+async function requireAdmin() {
+  const supabase = await createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  if (!user) return { supabase, error: 'Not signed in.' as string | null };
+
+  const { data: profile } = await supabase
+    .from('profiles')
+    .select('role')
+    .eq('id', user.id)
+    .single();
+  if (profile?.role !== 'Admin') {
+    return { supabase, error: 'Only Admins can manage graphic design types.' as string | null };
+  }
+  return { supabase, error: null as string | null };
+}
+
+export async function addDesignType(formData: FormData) {
+  const { supabase, error: authError } = await requireAdmin();
+  if (authError) return { error: authError };
+
+  const name = (formData.get('name') as string | null)?.trim() ?? '';
+  if (!name) return { error: 'Please enter a design type name.' };
+
+  const { error } = await supabase.from('design_types').insert({ name });
+  if (error) {
+    if (error.code === '23505') return { error: `"${name}" already exists.` };
+    return { error: error.message };
+  }
+
+  revalidatePath('/admin/design-types');
+  revalidatePath('/projects/new');
+  return { success: true };
+}
+
+export async function updateDesignType(id: number, name: string) {
+  const { supabase, error: authError } = await requireAdmin();
+  if (authError) return { error: authError };
+
+  const trimmed = name.trim();
+  if (!trimmed) return { error: 'Name cannot be empty.' };
+
+  const { error } = await supabase.from('design_types').update({ name: trimmed }).eq('id', id);
+  if (error) {
+    if (error.code === '23505') return { error: `"${trimmed}" already exists.` };
+    return { error: error.message };
+  }
+
+  revalidatePath('/admin/design-types');
+  revalidatePath('/projects/new');
+  return { success: true };
+}
+
+export async function deleteDesignType(id: number) {
+  const { supabase, error: authError } = await requireAdmin();
+  if (authError) return { error: authError };
+
+  const { error } = await supabase.from('design_types').delete().eq('id', id);
+  if (error) return { error: error.message };
+
+  revalidatePath('/admin/design-types');
+  revalidatePath('/projects/new');
+  return { success: true };
+}

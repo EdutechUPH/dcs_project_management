@@ -14,6 +14,11 @@ import {
     DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 import { INK, SERIES, STATUS } from "@/components/insight/tokens"
+import {
+    getCategoryConfig,
+    normalizeCategory,
+    normalizeWorkScope,
+} from "@/lib/project-categories"
 
 const formatDate = (dateString: string) => {
     if (!dateString) return 'N/A';
@@ -37,6 +42,9 @@ export const columns: ColumnDef<Project>[] = [
         header: "Project / Course",
         cell: ({ row }) => {
             const project = row.original
+            const category = normalizeCategory(project.project_category)
+            const categoryCfg = getCategoryConfig(category)
+            const subLabel = project.lecturers?.name || project.requester_name
             return (
                 <div className="min-w-0">
                     {/* The row click expands; this link opens the project. Without stopPropagation
@@ -48,8 +56,15 @@ export const columns: ColumnDef<Project>[] = [
                     >
                         {project.course_name}
                     </Link>
-                    <div className="flex items-center gap-1.5 truncate text-sm text-gray-500">
-                        <span className="truncate">{project.lecturers?.name}</span>
+                    <div className="mt-0.5 flex flex-wrap items-center gap-1.5 truncate text-sm text-gray-500">
+                        {category !== 'Course Video' && (
+                            <span
+                                className={`inline-flex items-center rounded border px-1.5 py-0.25 text-[11px] font-semibold ${categoryCfg.badgeClass}`}
+                            >
+                                {categoryCfg.shortLabel}
+                            </span>
+                        )}
+                        {subLabel && <span className="truncate">{subLabel}</span>}
                         {/* Only present when the term sits outside the active year, so the
                             pill marks the exception rather than decorating every row. */}
                         {project.outOfYearTerm && <OutOfYearPill value={project.outOfYearTerm} />}
@@ -82,7 +97,7 @@ export const columns: ColumnDef<Project>[] = [
     },
     {
         id: "main_editor",
-        header: "Main Editor/Videographer",
+        header: "Lead / Editor",
         cell: ({ row }) => {
             const project = row.original
             const mainTeam = project.project_assignments.filter((a) => a.role === 'Main Editor / Videographer')
@@ -91,10 +106,23 @@ export const columns: ColumnDef<Project>[] = [
                 .filter(Boolean)
                 .join(', ')
 
-            if (!mainTeamNames) {
-                return <span className="text-sm italic text-gray-400">Unassigned</span>
+            if (mainTeamNames) {
+                return <div className="max-w-[180px] truncate text-sm text-gray-600">{mainTeamNames}</div>
             }
-            return <div className="max-w-[180px] truncate text-sm text-gray-600">{mainTeamNames}</div>
+
+            // For non-course projects (e.g. Graphic Design, Live Stream, Event), fall back to
+            // showing whoever is assigned rather than claiming the project is unassigned.
+            const category = normalizeCategory(project.project_category)
+            if (category !== 'Course Video' && project.project_assignments.length > 0) {
+                const assignedNames = Array.from(
+                    new Set(project.project_assignments.map(a => a.profiles?.full_name).filter(Boolean))
+                ).join(', ')
+                if (assignedNames) {
+                    return <div className="max-w-[180px] truncate text-sm text-gray-600">{assignedNames}</div>
+                }
+            }
+
+            return <span className="text-sm italic text-gray-400">Unassigned</span>
         },
     },
     {
@@ -106,6 +134,27 @@ export const columns: ColumnDef<Project>[] = [
             const doneCount = project.videos.filter((v) => v.status === 'Done').length
             const progress = totalCount > 0 ? (doneCount / totalCount) * 100 : 0
             const complete = totalCount > 0 && doneCount === totalCount
+
+            // Projects with 0 videos (e.g. Graphic Design, Live Stream, Event photo coverage)
+            // show their service tags instead of an empty 0/0 bar.
+            if (totalCount === 0) {
+                const scope = normalizeWorkScope(project.work_scope, project.project_type)
+                return (
+                    <div className="flex flex-wrap items-center gap-1">
+                        {scope.slice(0, 2).map(service => (
+                            <span
+                                key={service}
+                                className="rounded bg-gray-100 px-1.5 py-0.5 text-[11px] font-medium text-gray-600"
+                            >
+                                {service}
+                            </span>
+                        ))}
+                        {scope.length > 2 && (
+                            <span className="text-[11px] text-gray-400">+{scope.length - 2}</span>
+                        )}
+                    </div>
+                )
+            }
 
             return (
                 <div className="flex items-center gap-2">
@@ -138,12 +187,14 @@ export const columns: ColumnDef<Project>[] = [
 
             const totalCount = project.videos.length
             const doneCount = project.videos.filter((v) => v.status === 'Done').length
-            const progress = totalCount > 0 ? (doneCount / totalCount) * 100 : 0
+            const isFinished =
+                project.status === 'Done' ||
+                (totalCount > 0 && doneCount === totalCount)
 
             const due = date
                 ? (date.includes('T') || date.includes(':') ? new Date(date) : new Date(`${date}T00:00:00`))
                 : null
-            const isOverdue = due != null && due < new Date() && progress < 100
+            const isOverdue = due != null && due < new Date() && !isFinished
             const daysLate = isOverdue && due ? daysBetween(due, new Date()) : 0
 
             return (

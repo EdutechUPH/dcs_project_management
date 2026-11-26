@@ -13,6 +13,7 @@ import { cn } from '@/lib/utils';
 type Option = { value: string; label: string; group?: string; groupOrder?: number; groupClass?: string };
 
 type DashboardFiltersProps = {
+    categories: Option[];
     faculties: Option[];
     terms: Option[];
     teamMembers: Option[];
@@ -28,10 +29,11 @@ type DashboardFiltersProps = {
     totalCount: number;
 };
 
-/** The three dimension filters, in the order they appear. Keys are the URL params. */
-type DimensionKey = 'faculty' | 'term' | 'teamMember' | 'lecturer';
+/** The dimension filters, in the order they appear. Keys are the URL params. */
+type DimensionKey = 'category' | 'faculty' | 'term' | 'teamMember' | 'lecturer';
 
 const DIMENSION_LABELS: Record<DimensionKey, string> = {
+    category: 'Category',
     faculty: 'Faculty',
     term: 'Term',
     lecturer: 'Lecturer',
@@ -39,6 +41,7 @@ const DIMENSION_LABELS: Record<DimensionKey, string> = {
 };
 
 export default function DashboardFilters({
+    categories,
     faculties,
     terms,
     teamMembers,
@@ -53,13 +56,14 @@ export default function DashboardFilters({
     const [isPending, startTransition] = useTransition();
 
     const optionsFor: Record<DimensionKey, Option[]> = useMemo(
-        () => ({ faculty: faculties, term: terms, teamMember: teamMembers, lecturer: lecturers }),
-        [faculties, terms, teamMembers, lecturers]
+        () => ({ category: categories, faculty: faculties, term: terms, teamMember: teamMembers, lecturer: lecturers }),
+        [categories, faculties, terms, teamMembers, lecturers]
     );
 
     // Draft state; the URL stays the applied truth. Values are comma-separated in the URL,
     // so a bookmarked single-value link from before multi-select still parses correctly.
     const [selected, setSelected] = useState<Record<DimensionKey, string[]>>({
+        category: searchParams.get('category')?.split(',').filter(Boolean) || [],
         faculty: searchParams.get('faculty')?.split(',').filter(Boolean) || [],
         // NOT seeded with the active year's terms. The server does not apply a term filter
         // when the param is absent — the year narrows completed work only (§13) — so a
@@ -175,7 +179,7 @@ export default function DashboardFilters({
 
     const clearAll = () => {
         const empty: Record<DimensionKey, string[]> = {
-            faculty: [], term: [], teamMember: [], lecturer: [],
+            category: [], faculty: [], term: [], teamMember: [], lecturer: [],
         };
         setSelected(empty);
         setTermTouched(true);
@@ -262,6 +266,13 @@ export default function DashboardFilters({
 
                 <span aria-hidden className="hidden h-5 w-px bg-gray-200 sm:block" />
 
+                <CheckboxFilter
+                    title="Category"
+                    options={categories}
+                    selected={selected.category}
+                    onChange={v => setDimension('category', v)}
+                    onOpenChange={handlePanelOpenChange}
+                />
                 <CheckboxFilter
                     title="Faculties"
                     options={faculties}

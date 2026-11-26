@@ -1,7 +1,7 @@
 import { createClient } from '@/lib/supabase/server';
 import Link from 'next/link';
 import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/card";
-import { Users, GraduationCap, CalendarRange, BookOpen, School } from "lucide-react";
+import { Users, GraduationCap, CalendarRange, BookOpen, School, Palette, Building2 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 
 type AdminSection = {
@@ -62,8 +62,10 @@ export default async function AdminPage() {
                 : { label: 'Not set', variant: 'destructive' },
         },
         { title: "Faculties", href: "/admin/faculties", icon: School, description: "Manage university faculties." },
+        { title: "University Units", href: "/admin/university-units", icon: Building2, description: "Manage non-faculty UPH units (Library, Registrar, Chapel, etc.).", adminOnly: true },
         { title: "Study Programs", href: "/admin/prodi", icon: GraduationCap, description: "Manage study programs (Prodi)." },
         { title: "Lecturers", href: "/admin/lecturers", icon: BookOpen, description: "Manage lecturer database." },
+        { title: "Graphic Design Types", href: "/admin/design-types", icon: Palette, description: "Manage Poster, Flyer, Newsletter, and other design subcategories.", adminOnly: true },
     ];
 
     return (

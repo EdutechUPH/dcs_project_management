@@ -10,12 +10,15 @@
 
 import {
     editorCredit,
+    isProjectCompleted,
+    isProjectOngoing,
     projectRoleCredit,
     satisfaction,
     videoCompleteness,
     type MetricProject,
     type MetricVideo,
 } from '@/lib/reports/metrics';
+import { normalizeCategory } from '@/lib/project-categories';
 import { roleTheme } from '@/lib/roles';
 import { formatMinutes } from '@/components/insight/tokens';
 import {
@@ -71,6 +74,9 @@ const PROJECT_ROLES = [
     'Instructional Designer',
     'Assistant Editor',
     'Assistant Videographer',
+    'Graphic Designer',
+    'Live Stream Operator',
+    'Documenter / Photographer',
 ] as const;
 
 /**
@@ -324,6 +330,10 @@ function RoleSection({
         facultyColour,
     );
 
+    const hasVideos = credit.completedVideos > 0 || credit.videosInProduction > 0;
+    const completedProjectCount = projectsOnRole.filter(isProjectCompleted).length;
+    const ongoingProjectCount = projectsOnRole.filter(isProjectOngoing).length;
+
     return (
         <section className="space-y-4">
             <div className="report-block">
@@ -333,26 +343,53 @@ function RoleSection({
                     {' — '}{coverage.toFixed(0)}% of the term&rsquo;s work.
                 </p>
 
-                <div className="mt-3 grid grid-cols-4 gap-2.5">
-                    <Figure value={String(credit.completedVideos)} label="videos completed" lead />
-                    <Figure value={formatMinutes(credit.minutesCompleted)} label="runtime" lead />
-                    <Figure value={String(credit.videosInProduction)} label="in production" />
-                    <Figure value={String(credit.faculties.length)} label="faculties" />
-                </div>
+                {hasVideos ? (
+                    <div className="mt-3 grid grid-cols-4 gap-2.5">
+                        <Figure value={String(credit.completedVideos)} label="videos completed" lead />
+                        <Figure value={formatMinutes(credit.minutesCompleted)} label="runtime" lead />
+                        <Figure value={String(credit.videosInProduction)} label="in production" />
+                        <Figure value={String(credit.faculties.length)} label="faculties" />
+                    </div>
+                ) : (
+                    <div className="mt-3 grid grid-cols-3 gap-2.5">
+                        <Figure value={String(completedProjectCount)} label="projects completed" lead />
+                        <Figure value={String(ongoingProjectCount)} label="ongoing projects" />
+                        <Figure value={String(credit.projects.length)} label="total projects" />
+                    </div>
+                )}
             </div>
 
             <div>
                 <SectionTitle keepWithNext>Projects</SectionTitle>
-                <ProjectBars
-                    rows={credit.projects.map(r => ({
-                        project: r.project,
-                        completed: r.completed,
-                        inProduction: r.inProduction,
-                        // The denominator is every video in the project, not just the ones
-                        // moving: credit for these roles is project-wide by definition.
-                        total: (r.project.videos ?? []).length,
-                    }))}
-                />
+                {hasVideos ? (
+                    <ProjectBars
+                        rows={credit.projects.map(r => ({
+                            project: r.project,
+                            completed: r.completed,
+                            inProduction: r.inProduction,
+                            // The denominator is every video in the project, not just the ones
+                            // moving: credit for these roles is project-wide by definition.
+                            total: (r.project.videos ?? []).length,
+                        }))}
+                    />
+                ) : (
+                    <ul className="mt-2.5 space-y-1.5 text-[8.5pt]">
+                        {projectsOnRole.map(p => (
+                            <li
+                                key={p.id}
+                                className="report-row flex items-baseline justify-between gap-3 border-b border-gray-100 pb-1"
+                            >
+                                <span className="truncate font-medium text-gray-900">
+                                    {p.course_name ?? `Project #${p.id}`}
+                                </span>
+                                <span className="shrink-0 text-[7.5pt] text-gray-500">
+                                    {normalizeCategory(p.project_category)} ·{' '}
+                                    {isProjectCompleted(p) ? 'Completed' : p.status || 'Ongoing'}
+                                </span>
+                            </li>
+                        ))}
+                    </ul>
+                )}
             </div>
 
             {split.length > 1 && (

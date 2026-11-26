@@ -5,6 +5,20 @@ import { createClient } from '@/lib/supabase/server';
 import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
 import { MAIN_EDITOR_ROLE } from '@/lib/constants';
+import { type DesignSpecs } from '@/lib/types';
+import {
+  deriveLegacyProjectType,
+  getCategoryConfig,
+  normalizeCategory,
+} from '@/lib/project-categories';
+
+function toNullableId(raw: FormDataEntryValue | null): number | null {
+  if (raw == null) return null;
+  const trimmed = String(raw).trim();
+  if (!trimmed) return null;
+  const num = Number(trimmed);
+  return Number.isFinite(num) && num > 0 ? num : null;
+}
 
 // Define a specific type for our form state
 type FormState = {
@@ -13,27 +27,81 @@ type FormState = {
 };
 
 /**
- * Updates the main details of a project (course name, lecturer, etc.).
+ * Updates the main details of a project (course name, category, services, lecturer, etc.).
  */
 export async function updateProjectDetails(projectId: number, formData: FormData) {
   const supabase = await createClient();
-  const projectData = {
+  const project_category = normalizeCategory(formData.get('project_category') as string | null);
+  const categoryCfg = getCategoryConfig(project_category);
+  const rawServices = formData
+    .getAll('work_scope')
+    .map(v => String(v).trim())
+    .filter(Boolean);
+  const work_scope = rawServices.length > 0 ? rawServices : [...categoryCfg.defaultServices];
+  const rawTapingDate = (formData.get('taping_date') as string | null)?.trim() || null;
+
+  const rawDesignTypes = formData
+    .getAll('design_types')
+    .map(v => String(v).trim())
+    .filter(Boolean);
+  const design_types = rawDesignTypes.length > 0 ? rawDesignTypes : null;
+
+  const rawDesignMedium = ((formData.get('design_output_medium') as string | null) ?? '').trim();
+  const rawDesignDimensions = ((formData.get('design_dimensions') as string | null) ?? '').trim();
+  const rawDesignCount = ((formData.get('design_deliverable_count') as string | null) ?? '').trim();
+  const rawDesignChannel = ((formData.get('design_target_channel') as string | null) ?? '').trim();
+  const rawDesignRefUrl = ((formData.get('design_reference_url') as string | null) ?? '').trim();
+  const rawDesignCopy = ((formData.get('design_copy_notes') as string | null) ?? '').trim();
+
+  const parsedDesignCount = rawDesignCount ? Number(rawDesignCount) : null;
+  const designSpecsCandidate: DesignSpecs = {
+    ...(rawDesignMedium
+      ? { output_medium: rawDesignMedium as DesignSpecs['output_medium'] }
+      : {}),
+    ...(rawDesignDimensions ? { dimensions: rawDesignDimensions } : {}),
+    ...(parsedDesignCount != null && Number.isFinite(parsedDesignCount) && parsedDesignCount > 0
+      ? { deliverable_count: parsedDesignCount }
+      : {}),
+    ...(rawDesignChannel ? { target_channel: rawDesignChannel } : {}),
+    ...(rawDesignRefUrl ? { reference_url: rawDesignRefUrl } : {}),
+    ...(rawDesignCopy ? { copy_notes: rawDesignCopy } : {}),
+  };
+  const design_specs = Object.keys(designSpecsCandidate).length > 0 ? designSpecsCandidate : null;
+
+  const baseProjectData = {
     course_name: formData.get('course_name') as string,
-    term_id: Number(formData.get('term_id')),
-    faculty_id: Number(formData.get('faculty_id')),
-    prodi_id: Number(formData.get('prodi_id')),
-    lecturer_id: Number(formData.get('lecturer_id')),
+    project_category,
+    work_scope,
+    project_type: deriveLegacyProjectType(project_category, work_scope),
+    requester_name: (formData.get('requester_name') as string | null)?.trim() || null,
+    taping_date: rawTapingDate ? new Date(`${rawTapingDate}T00:00:00`).toISOString() : null,
+    term_id: toNullableId(formData.get('term_id')),
+    faculty_id: toNullableId(formData.get('faculty_id')),
+    prodi_id: toNullableId(formData.get('prodi_id')),
+    lecturer_id: toNullableId(formData.get('lecturer_id')),
     notes: formData.get('notes') as string,
     due_date: formData.get('due_date') as string,
     project_folder_url: formData.get('project_folder_url') as string,
   };
-  const { error } = await supabase.from('projects').update(projectData).eq('id', projectId);
+
+  const hasDesignFields = formData.has('design_fields_present');
+  let { error } = await supabase
+    .from('projects')
+    .update(hasDesignFields ? { ...baseProjectData, design_types, design_specs } : baseProjectData)
+    .eq('id', projectId);
+
+  if (error?.code === '42703') {
+    const retry = await supabase.from('projects').update(baseProjectData).eq('id', projectId);
+    error = retry.error;
+  }
+
   if (error) {
     console.error('Error updating project details:', error);
-    return;
+    return { error: error.message || 'Failed to update project details.' };
   }
   revalidatePath(`/projects/${projectId}`);
   revalidatePath('/');
+  return { success: true as const };
 }
 
 
@@ -170,7 +238,7 @@ export async function deleteVideo(formData: FormData) {
 /**
  * Updates all details for an individual video.
  */
-export async function updateVideo(prevState: FormState | any, formData: FormData): Promise<FormState> {
+export async function updateVideo(prevState: FormState, formData: FormData): Promise<FormState> {
   const supabase = await createClient();
   const videoId = formData.get('videoId') as string;
   const projectId = formData.get('projectId') as string;
@@ -217,7 +285,7 @@ export async function updateVideoStatus(formData: FormData) {
 
   if (!videoId || !projectId || !newStatus) return;
 
-  const updateData: any = { status: newStatus };
+  const updateData: { status: string; revision_notes?: null } = { status: newStatus };
   if (newStatus === 'Done') {
     updateData.revision_notes = null;
     await supabase.from('video_feedback_log').insert({

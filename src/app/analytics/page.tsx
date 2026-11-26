@@ -15,15 +15,23 @@ import SatisfactionTrend from "./SatisfactionTrend";
 import SoundEngineerTable from "./SoundEngineerTable";
 import OnTimeDeliveryTable, { type OnTimeEntry } from "./OnTimeDeliveryTable";
 import RevisionStats from "./RevisionStats";
-import { SectionHeading, StatTile, EmptyState } from "./ui";
+import { ChartCard, SectionHeading, StatTile, EmptyState } from "./ui";
 import { PIPELINE_STAGES, SERIES, formatMinutes } from "./chart-theme";
 import { type AnalyticsData, type KeyMetricsData } from "@/lib/types";
 import { getYearScope } from "@/lib/academic-year";
 import {
+  CATEGORY_FILTER_OPTIONS,
+  getCategoryConfig,
+  isTranslationOnlyProject,
+  normalizeCategory,
+} from "@/lib/project-categories";
+import {
   isProjectParked,
   isVideoInProduction,
+  projectsByCategory,
   punctuality,
   runtimeMinutes,
+  type MetricProject,
 } from "@/lib/reports/metrics";
 import { memberOptions } from "@/lib/roles";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -54,6 +62,9 @@ type ProjectJoin = {
   lecturer_id?: string | null;
   term_id?: string | null;
   project_type?: string | null;
+  project_category?: string | null;
+  work_scope?: string[] | null;
+  requester_name?: string | null;
   status?: string | null;
   due_date?: string | null;
   faculties?: Named | null;
@@ -92,7 +103,7 @@ const GROUP_LABELS: Record<string, string> = {
   lecturer: "lecturer",
   term: "term",
   editor: "editor",
-  type: "work type",
+  type: "category",
 };
 
 export const revalidate = 0;
@@ -116,6 +127,7 @@ export default async function AnalyticsPage(props: {
   const prodiIds = toArray(searchParams.prodi);
   const lecturerIds = toArray(searchParams.lecturers);
   const editorIds = toArray(searchParams.editors);
+  const categories = toArray(searchParams.categories);
 
   // --- Academic year default ---
   // The year is not a separate scope here; it is a shortcut that selects its terms. That
@@ -156,7 +168,8 @@ export default async function AnalyticsPage(props: {
     : toArray(termsParam);
   const usingYearDefault = termsParam === undefined && defaultTermIds.length > 0;
 
-  // --- Main Query ---
+  // --- Main Query (videos) + parallel Project-level category query (so 0-video work like
+  // Graphic Design and Live Streaming is visible alongside video KPIs) ---
   let query = supabase
     .from("videos")
     .select(
@@ -178,6 +191,9 @@ export default async function AnalyticsPage(props: {
         lecturer_id,
         term_id,
         project_type,
+        project_category,
+        work_scope,
+        requester_name,
         status,
         due_date,
         faculties ( id, name, short_name ),
@@ -199,21 +215,49 @@ export default async function AnalyticsPage(props: {
     `
     );
 
-  if (from) query = query.gte("projects.created_at", from);
-  if (to) query = query.lte("projects.created_at", to);
-  if (facultyIds) query = query.in("projects.faculty_id", facultyIds);
-  if (prodiIds) query = query.in("projects.prodi_id", prodiIds);
-  if (lecturerIds) query = query.in("projects.lecturer_id", lecturerIds);
-  if (termIds) query = query.in("projects.term_id", termIds);
+  let projectsQuery = supabase
+    .from("projects")
+    .select("id, status, project_category, work_scope, feedback_submission(submitted_at), videos(status)");
+
+  if (from) {
+    query = query.gte("projects.created_at", from);
+    projectsQuery = projectsQuery.gte("created_at", from);
+  }
+  if (to) {
+    query = query.lte("projects.created_at", to);
+    projectsQuery = projectsQuery.lte("created_at", to);
+  }
+  if (facultyIds) {
+    query = query.in("projects.faculty_id", facultyIds);
+    projectsQuery = projectsQuery.in("faculty_id", facultyIds);
+  }
+  if (prodiIds) {
+    query = query.in("projects.prodi_id", prodiIds);
+    projectsQuery = projectsQuery.in("prodi_id", prodiIds);
+  }
+  if (lecturerIds) {
+    query = query.in("projects.lecturer_id", lecturerIds);
+    projectsQuery = projectsQuery.in("lecturer_id", lecturerIds);
+  }
+  if (termIds) {
+    query = query.in("projects.term_id", termIds);
+    projectsQuery = projectsQuery.in("term_id", termIds);
+  }
+  if (categories) {
+    query = query.in("projects.project_category", categories);
+    projectsQuery = projectsQuery.in("project_category", categories);
+  }
   if (editorIds) query = query.in("main_editor_id", editorIds);
 
-  const queryRes = await query;
+  const [queryRes, projectsRes] = await Promise.all([query, projectsQuery]);
   if (queryRes.error) {
     console.error("Error fetching data:", queryRes.error);
     return <p>Error loading data.</p>;
   }
 
   const videos: VideoRow[] = (queryRes.data ?? []) as unknown as VideoRow[];
+  const scopedProjects = (projectsRes.data ?? []) as unknown as MetricProject[];
+  const categoryBreakdown = projectsByCategory(scopedProjects);
 
   // --- Team Tab Data ---
   // Use all videos that have a main_editor assigned — main_editor_id is set manually
@@ -251,7 +295,7 @@ export default async function AnalyticsPage(props: {
   });
 
   // --- Key Metrics ---
-  const completedProductionVideos = completedVideos.filter(v => v.projects?.project_type !== 'Translation');
+  const completedProductionVideos = completedVideos.filter(v => !isTranslationOnlyProject(v.projects));
   const totalMinutes = completedProductionVideos.reduce((acc, v) => acc + (v.duration_minutes ?? 0), 0);
   const totalSeconds = completedProductionVideos.reduce((acc, v) => acc + (v.duration_seconds ?? 0), 0);
 
@@ -431,7 +475,7 @@ export default async function AnalyticsPage(props: {
 
     if (v.status === 'Done') {
       leaderboardMap[editorId].completedVideos += 1;
-      if (v.projects?.project_type !== 'Translation') {
+      if (!isTranslationOnlyProject(v.projects)) {
         const minutes = runtimeMinutes(v);
         leaderboardMap[editorId].minutesProduced += minutes;
       }
@@ -465,7 +509,7 @@ export default async function AnalyticsPage(props: {
       soundEngineerMap[engineerId] = { engineerId, engineerName, completedVideos: 0, activeVideos: 0, minutesProduced: 0 };
     }
 
-    if (v.status === 'Done' && v.projects?.project_type !== 'Translation') {
+    if (v.status === 'Done' && !isTranslationOnlyProject(v.projects)) {
       soundEngineerMap[engineerId].completedVideos += 1;
       soundEngineerMap[engineerId].minutesProduced += runtimeMinutes(v);
     } else if (isVideoActive(v)) {
@@ -589,12 +633,18 @@ export default async function AnalyticsPage(props: {
   // --- General Charts ---
   const getCategory = (video: VideoRow): { name: string; fullName: string } => {
     switch (groupBy) {
-      case "faculty": return { name: video.projects?.faculties?.short_name || "N/A", fullName: video.projects?.faculties?.name || "N/A" };
+      case "faculty": return {
+        name: video.projects?.faculties?.short_name || video.projects?.requester_name || "N/A",
+        fullName: video.projects?.faculties?.name || video.projects?.requester_name || "N/A",
+      };
       case "prodi": return { name: video.projects?.prodi?.name ?? "N/A", fullName: video.projects?.prodi?.name ?? "N/A" };
       case "lecturer": return { name: video.projects?.lecturers?.name ?? "N/A", fullName: video.projects?.lecturers?.name ?? "N/A" };
       case "term": return { name: video.projects?.terms?.name ?? "N/A", fullName: video.projects?.terms?.name ?? "N/A" };
       case "editor": return { name: video.profiles?.full_name ?? "Unassigned", fullName: video.profiles?.full_name ?? "Unassigned" };
-      case "type": return { name: video.projects?.project_type ?? "Editing", fullName: video.projects?.project_type ?? "Editing" };
+      case "type": {
+        const cat = normalizeCategory(video.projects?.project_category);
+        return { name: cat, fullName: cat };
+      }
       default: return { name: "Overall", fullName: "Overall" };
     }
   };
@@ -619,9 +669,9 @@ export default async function AnalyticsPage(props: {
   const completedTeamVideos = teamVideos.filter(v => v.status === "Done");
   const workloadData = completedTeamVideos.reduce<Record<string, { name: string, [key: string]: number | string }>>((acc, video) => {
     const editorName = video.profiles?.full_name || "Unassigned";
-    const type = video.projects?.project_type || "Editing";
-    if (type === 'Translation') return acc;
+    if (isTranslationOnlyProject(video.projects)) return acc;
     if (editorName === 'Unassigned') return acc;
+    const type = normalizeCategory(video.projects?.project_category);
     const minutes = runtimeMinutes(video);
     if (!acc[editorName]) acc[editorName] = { name: editorName };
     if (!acc[editorName][type]) acc[editorName][type] = 0;
@@ -664,6 +714,7 @@ export default async function AnalyticsPage(props: {
   // below names the year instead.
   const isFiltered =
     from != null || to != null ||
+    categories != null ||
     facultyIds != null || prodiIds != null || lecturerIds != null ||
     (termIds != null && !usingYearDefault) || editorIds != null;
 
@@ -744,6 +795,7 @@ export default async function AnalyticsPage(props: {
         {/* One banner per page; the veil below may be applied to as many regions as needed. */}
         <StaleBanner top="top-28" />
         <AnalyticsFilters
+          categories={CATEGORY_FILTER_OPTIONS}
           faculties={mapToOptions(faculties)}
           prodi={mapToOptions(prodi)}
           lecturers={mapToOptions(lecturers)}
@@ -788,6 +840,48 @@ export default async function AnalyticsPage(props: {
             </EmptyState>
           )}
           <PortfolioBreakdown data={analyticsData} groupLabel={groupLabel} />
+
+          {categoryBreakdown.length > 0 && (
+            <ChartCard
+              title="Projects by category"
+              titleNote="Counts every project in scope — including Graphic Design, Workshops, Events, and Live Streams that may have zero edited video files. Editor filter does not narrow this card."
+              description="All team engagements across course production, chapel videos, studio, events, and design."
+              footnote={`${scopedProjects.length} ${scopedProjects.length === 1 ? "project" : "projects"} across ${categoryBreakdown.length} ${categoryBreakdown.length === 1 ? "category" : "categories"}`}
+            >
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                {categoryBreakdown.map(row => {
+                  const cfg = getCategoryConfig(row.category);
+                  const totalCategoryVideos = row.videosCompleted + row.videosInProduction;
+                  return (
+                    <div
+                      key={row.category}
+                      className="rounded-xl border border-gray-200/80 bg-gray-50/50 p-4"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span
+                          className={`inline-flex items-center rounded-md border px-2 py-0.5 text-xs font-semibold ${cfg.badgeClass}`}
+                        >
+                          {cfg.label}
+                        </span>
+                        <span className="text-lg font-bold tabular-nums text-gray-900">
+                          {row.projects}
+                        </span>
+                      </div>
+                      <p className="mt-2 text-xs text-gray-600">
+                        {row.completedProjects} completed · {row.ongoingProjects} ongoing
+                      </p>
+                      {totalCategoryVideos > 0 && (
+                        <p className="mt-0.5 text-xs text-gray-500">
+                          {row.videosCompleted} videos completed
+                          {row.videosInProduction > 0 && ` · ${row.videosInProduction} in production`}
+                        </p>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            </ChartCard>
+          )}
         </TabsContent>
 
         <TabsContent value="team" className="space-y-6">

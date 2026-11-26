@@ -18,6 +18,7 @@ export async function GET(request: NextRequest) {
     const lecturerIds = toArray(searchParams.get('lecturers'));
     const termIds = toArray(searchParams.get('terms'));
     const editorIds = toArray(searchParams.get('editors'));
+    const categories = toArray(searchParams.get('categories'));
 
     // --- Query videos + related project/editor info ---
     // Using the same query structure as AnalyticsPage to ensure consistency
@@ -44,6 +45,7 @@ export async function GET(request: NextRequest) {
     if (prodiIds) query = query.in("projects.prodi_id", prodiIds);
     if (lecturerIds) query = query.in("projects.lecturer_id", lecturerIds);
     if (termIds) query = query.in("projects.term_id", termIds);
+    if (categories) query = query.in("projects.project_category", categories);
     if (editorIds) query = query.in("main_editor_id", editorIds);
 
     const { data: videos, error } = await query;
@@ -71,13 +73,23 @@ export async function GET(request: NextRequest) {
         'Duration (Min)',
         'Duration (Sec)',
         'Language',
+        'Category',
+        'Services',
         'Project Type'
     ];
 
     // Map data to rows
-    const csvRows = videos.map((v: any) => {
+    const csvRows = videos.map((v: Record<string, unknown>) => {
+        const proj = v.projects as Record<string, unknown> | null;
+        const prof = v.profiles as { full_name?: string } | null;
+        const fac = proj?.faculties as { short_name?: string; name?: string } | null;
+        const prodiObj = proj?.prodi as { name?: string } | null;
+        const lec = proj?.lecturers as { name?: string } | null;
+        const termObj = proj?.terms as { name?: string } | null;
+        const scope = Array.isArray(proj?.work_scope) ? (proj.work_scope as string[]).join('; ') : '';
+
         // Helper to safely handle commas in values by wrapping in quotes
-        const safe = (val: any) => {
+        const safe = (val: unknown) => {
             const str = String(val ?? '');
             if (str.includes(',') || str.includes('"') || str.includes('\n')) {
                 return `"${str.replace(/"/g, '""')}"`;
@@ -90,18 +102,20 @@ export async function GET(request: NextRequest) {
             safe(v.title),
             safe(v.status),
             safe(v.project_id),
-            safe(v.projects?.course_name),
-            safe(v.projects?.created_at),
-            safe(v.projects?.due_date),
-            safe(v.projects?.faculties?.short_name || v.projects?.faculties?.name),
-            safe(v.projects?.prodi?.name),
-            safe(v.projects?.lecturers?.name),
-            safe(v.projects?.terms?.name),
-            safe(v.profiles?.full_name || 'Unassigned'),
+            safe(proj?.course_name),
+            safe(proj?.created_at),
+            safe(proj?.due_date),
+            safe(fac?.short_name || fac?.name),
+            safe(prodiObj?.name),
+            safe(lec?.name),
+            safe(termObj?.name),
+            safe(prof?.full_name || 'Unassigned'),
             safe(v.duration_minutes),
             safe(v.duration_seconds),
             safe(v.language),
-            safe(v.projects?.project_type || 'Editing'),
+            safe(proj?.project_category || 'Course Video'),
+            safe(scope),
+            safe(proj?.project_type || 'Editing'),
         ].join(',');
     });
 
