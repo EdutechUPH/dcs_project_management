@@ -11,9 +11,15 @@ import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 
 type TermOption = { id: number; name: string; yearName: string | null };
+type YearOption = { id: number; name: string; code: string; is_active: boolean };
 
 export default function ReportControls({
     view,
+    scope,
+    years,
+    selectedYearCode,
+    activityFrom,
+    activityTo,
     terms,
     selectedTermIds,
     members,
@@ -21,6 +27,11 @@ export default function ReportControls({
     sheetCount,
 }: {
     view: 'team' | 'members';
+    scope: 'activity' | 'term';
+    years: YearOption[];
+    selectedYearCode: string | null;
+    activityFrom: string;
+    activityTo: string;
     terms: TermOption[];
     selectedTermIds: number[];
     members: { id: string; full_name: string | null; role: string | null }[];
@@ -89,17 +100,98 @@ export default function ReportControls({
 
             <span aria-hidden className="hidden h-5 w-px bg-gray-200 sm:block" />
 
-            <CheckboxFilter
-                title="Terms"
-                options={terms.map(t => ({
-                    value: String(t.id),
-                    label: t.name,
-                    group: t.yearName ?? undefined,
-                }))}
-                selected={draftTerms}
-                onChange={setDraftTerms}
-                onOpenChange={handleTermsOpenChange}
-            />
+            {/* Scope mode: By completion date (credits multi-term carry-over work delivered/approved
+                in the period) vs By course term (traditional course-cohort audit). */}
+            <div
+                className="flex rounded-lg border border-gray-200 bg-gray-50 p-0.5"
+                title="By completion date credits work delivered or approved in the selected dates regardless of course term. By course term audits courses assigned to specific terms."
+            >
+                <ViewTab
+                    active={scope === 'activity'}
+                    onClick={() => push(p => p.set('scope', 'activity'))}
+                >
+                    By completion date
+                </ViewTab>
+                <ViewTab
+                    active={scope === 'term'}
+                    onClick={() => push(p => p.set('scope', 'term'))}
+                >
+                    By course term
+                </ViewTab>
+            </div>
+
+            <span aria-hidden className="hidden h-5 w-px bg-gray-200 sm:block" />
+
+            {scope === 'term' ? (
+                <CheckboxFilter
+                    title="Terms"
+                    options={terms.map(t => ({
+                        value: String(t.id),
+                        label: t.name,
+                        group: t.yearName ?? undefined,
+                    }))}
+                    selected={draftTerms}
+                    onChange={setDraftTerms}
+                    onOpenChange={handleTermsOpenChange}
+                />
+            ) : (
+                <div className="flex flex-wrap items-center gap-2">
+                    {years.length > 0 && (
+                        <div className="flex rounded-lg border border-gray-200 bg-gray-50 p-0.5">
+                            {years.map(y => {
+                                const active = selectedYearCode === y.code && !searchParams.get('from') && !searchParams.get('to');
+                                return (
+                                    <button
+                                        key={y.id}
+                                        type="button"
+                                        onClick={() => push(p => {
+                                            p.set('scope', 'activity');
+                                            p.set('year', y.code);
+                                            p.delete('from');
+                                            p.delete('to');
+                                        })}
+                                        className={cn(
+                                            'rounded-md px-2.5 py-1 text-xs font-medium transition-colors',
+                                            active
+                                                ? 'bg-white text-gray-900 shadow-sm'
+                                                : 'text-gray-500 hover:text-gray-900',
+                                        )}
+                                    >
+                                        {y.name}
+                                    </button>
+                                );
+                            })}
+                        </div>
+                    )}
+                    <div className="flex items-center gap-1.5 text-xs text-gray-600">
+                        <input
+                            type="date"
+                            aria-label="Activity period start date"
+                            value={activityFrom}
+                            onChange={e => push(p => {
+                                p.set('scope', 'activity');
+                                if (e.target.value) p.set('from', e.target.value);
+                                else p.delete('from');
+                                if (activityTo && !p.get('to')) p.set('to', activityTo);
+                            })}
+                            className="h-8 rounded-md border border-gray-200 bg-white px-2 text-xs text-gray-800 focus:border-[var(--brand)] focus:outline-none"
+                        />
+                        <span className="text-gray-400">–</span>
+                        <input
+                            type="date"
+                            aria-label="Activity period end date"
+                            value={activityTo}
+                            onChange={e => push(p => {
+                                p.set('scope', 'activity');
+                                if (activityFrom && !p.get('from')) p.set('from', activityFrom);
+                                if (e.target.value) p.set('to', e.target.value);
+                                else p.delete('to');
+                            })}
+                            className="h-8 rounded-md border border-gray-200 bg-white px-2 text-xs text-gray-800 focus:border-[var(--brand)] focus:outline-none"
+                        />
+                    </div>
+                </div>
+            )}
 
             {/* The same grouped, colour-banded picker as every other member dropdown in the
                 app, in single-select mode: an individual sheet is one person's or everyone's,

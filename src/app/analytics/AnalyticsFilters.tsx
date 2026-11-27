@@ -36,6 +36,14 @@ type FilterControlsProps = {
   defaultTermIds: string[];
   /** Name of the active year, for saying which default is in force. */
   activeYearName: string | null;
+  /** Active scope mode: 'activity' (when videos were delivered/approved — default) or 'term' (project cohort). */
+  scope: 'term' | 'activity';
+  /** True when user explicitly selected "All time" in completion-date mode. */
+  periodAll?: boolean;
+  /** Default activity date window when scope='activity' and user has not picked custom dates. */
+  defaultActivityRange?: { from: string; to: string } | null;
+  /** Academic year date presets for 1-click completion-date switching. */
+  activityYears?: { name: string; from: string; to: string; isActive: boolean }[];
   /** Videos matching the filters currently applied. */
   filteredCount: number;
   /** Videos in the database, ignoring all filters — the "of N" half of the scope note. */
@@ -76,6 +84,10 @@ export default function AnalyticsFilters({
   editors,
   defaultTermIds,
   activeYearName,
+  scope,
+  periodAll = false,
+  defaultActivityRange = null,
+  activityYears = [],
   filteredCount,
   totalCount,
 }: FilterControlsProps) {
@@ -103,13 +115,15 @@ export default function AnalyticsFilters({
     faculties: searchParams.get('faculties')?.split(',').filter(Boolean) || [],
     prodi: searchParams.get('prodi')?.split(',').filter(Boolean) || [],
     lecturers: searchParams.get('lecturers')?.split(',').filter(Boolean) || [],
-    // null (absent) falls back to the active year; '' (present, empty) is a deliberate
-    // "all years" and must survive. `?? ` rather than `||` for exactly that reason.
-    terms: (searchParams.get('terms') ?? defaultTermIds.join(','))
+    // In Activity Period mode, Terms are optional (not auto-defaulted to the active year),
+    // because carry-over work from earlier terms is the whole point of Activity Period.
+    terms: (searchParams.get('terms') ?? (scope === 'activity' ? '' : defaultTermIds.join(',')))
       .split(',').filter(Boolean),
     editors: searchParams.get('editors')?.split(',').filter(Boolean) || [],
   });
   const [groupBy, setGroupBy] = useState(searchParams.get('groupBy') || 'faculty');
+  const [scopeDraft, setScopeDraft] = useState<'term' | 'activity'>(scope);
+  const [periodAllDraft, setPeriodAllDraft] = useState<boolean>(periodAll);
 
   const setDimension = (key: DimensionKey, values: string[]) =>
     setSelected(prev => ({ ...prev, [key]: values }));
@@ -117,32 +131,50 @@ export default function AnalyticsFilters({
   // ---------------------------------------------------------------------
   // Navigation
   // ---------------------------------------------------------------------
-  const buildParams = (draft: { date?: DateRange; selected: Record<DimensionKey, string[]>; groupBy: string }) => {
+  const buildParams = (draft: {
+    date?: DateRange;
+    selected: Record<DimensionKey, string[]>;
+    groupBy: string;
+    scope?: 'term' | 'activity';
+    periodAll?: boolean;
+  }) => {
+    const nextScope = draft.scope ?? scopeDraft;
+    const nextPeriodAll = draft.periodAll ?? periodAllDraft;
     const params = new URLSearchParams();
     params.set('groupBy', draft.groupBy);
+    // 'activity' (By completion date) is the default; only write 'scope=term' when switching.
+    if (nextScope === 'term') params.set('scope', 'term');
     if (draft.date?.from) params.set('from', fmt(draft.date.from));
     if (draft.date?.to) params.set('to', fmt(draft.date.to));
+    if (nextScope === 'activity' && nextPeriodAll && !draft.date?.from && !draft.date?.to) {
+      params.set('period', 'all');
+    }
     (Object.keys(DIMENSION_LABELS) as DimensionKey[]).forEach(key => {
       const values = draft.selected[key];
       if (values.length > 0) params.set(key, values.join(','));
-      // `terms` is always written, empty included, so that clearing it reads as "all
-      // years" rather than reverting to the active-year default on the next navigation.
-      else if (key === 'terms') params.set('terms', '');
+      // `terms` is always written in Course Term mode, empty included, so clearing it
+      // reads as "all years" rather than reverting to the active-year default.
+      else if (key === 'terms' && nextScope === 'term') params.set('terms', '');
     });
     return params;
   };
 
-  const currentParams = buildParams({ date, selected, groupBy });
+  const currentParams = buildParams({
+    date,
+    selected,
+    groupBy,
+    scope: scopeDraft,
+    periodAll: periodAllDraft,
+  });
 
   // Anything the user has changed but not yet applied. Compared against the URL so a
   // browser Back that restores an older query correctly reads as "no pending changes".
   const applied = useMemo(() => {
     const params = new URLSearchParams(searchParams.toString());
     if (!params.get('groupBy')) params.set('groupBy', 'faculty');
-    // The server applies the active-year default to a missing `terms`, so spell it out
-    // here too — otherwise a first visit looks dirty and prompts an Apply that would
-    // change nothing.
-    if (!params.has('terms')) params.set('terms', defaultTermIds.join(','));
+    const urlScope = params.get('scope') === 'term' ? 'term' : 'activity';
+    if (urlScope === 'activity') params.delete('scope');
+    if (urlScope === 'term' && !params.has('terms')) params.set('terms', defaultTermIds.join(','));
     params.sort();
     return params.toString();
   }, [searchParams, defaultTermIds]);
@@ -191,15 +223,25 @@ export default function AnalyticsFilters({
 
   /** Edit one dimension AND commit immediately — used by the chips, where a click that
    *  visibly removes a filter must actually change the numbers. */
-  const applyWith = (patch: Partial<{ date?: DateRange; selected: Record<DimensionKey, string[]>; groupBy: string }>) => {
+  const applyWith = (patch: Partial<{
+    date?: DateRange;
+    selected: Record<DimensionKey, string[]>;
+    groupBy: string;
+    scope: 'term' | 'activity';
+    periodAll: boolean;
+  }>) => {
     const next = {
       date: 'date' in patch ? patch.date : date,
       selected: patch.selected ?? selected,
       groupBy: patch.groupBy ?? groupBy,
+      scope: patch.scope ?? scopeDraft,
+      periodAll: 'periodAll' in patch ? patch.periodAll! : periodAllDraft,
     };
     if ('date' in patch) setDate(patch.date);
     if (patch.selected) setSelected(patch.selected);
     if (patch.groupBy) setGroupBy(patch.groupBy);
+    if (patch.scope) setScopeDraft(patch.scope);
+    if ('periodAll' in patch) setPeriodAllDraft(patch.periodAll!);
     push(buildParams(next));
   };
 
@@ -207,7 +249,9 @@ export default function AnalyticsFilters({
     setDate(undefined);
     const empty = { categories: [], faculties: [], prodi: [], lecturers: [], terms: [], editors: [] };
     setSelected(empty);
-    push(buildParams({ date: undefined, selected: empty, groupBy }));
+    const nextPeriodAll = scopeDraft === 'activity';
+    setPeriodAllDraft(nextPeriodAll);
+    push(buildParams({ date: undefined, selected: empty, groupBy, scope: scopeDraft, periodAll: nextPeriodAll }));
   };
 
   // ---------------------------------------------------------------------
@@ -217,14 +261,40 @@ export default function AnalyticsFilters({
 
   const chips: Chip[] = [];
 
+  const matchedActivityYear = useMemo(() => {
+    if (scopeDraft !== 'activity') return null;
+    if (date?.from && date?.to) {
+      const f = fmt(date.from);
+      const t = fmt(date.to);
+      return activityYears.find(y => y.from === f && y.to === t) ?? null;
+    }
+    if (!periodAllDraft && defaultActivityRange) {
+      return activityYears.find(y => y.isActive) ?? null;
+    }
+    return null;
+  }, [scopeDraft, date, periodAllDraft, defaultActivityRange, activityYears]);
+
   if (date?.from || date?.to) {
-    const label =
-      date.from && date.to
+    const label = matchedActivityYear
+      ? `${matchedActivityYear.name} (by completion date)`
+      : date.from && date.to
         ? `${format(date.from, 'd MMM yyyy')} – ${format(date.to, 'd MMM yyyy')}`
         : date.from
           ? `From ${format(date.from, 'd MMM yyyy')}`
           : `Until ${format(date.to!, 'd MMM yyyy')}`;
-    chips.push({ id: 'date', label: `Requested ${label}`, onRemove: () => applyWith({ date: undefined }) });
+    chips.push({
+      id: 'date',
+      label: matchedActivityYear
+        ? label
+        : `${scopeDraft === 'activity' ? 'Completed' : 'Requested'} ${label}`,
+      onRemove: () => applyWith({ date: undefined, periodAll: scopeDraft === 'activity' }),
+    });
+  } else if (scopeDraft === 'activity' && !periodAllDraft && defaultActivityRange) {
+    chips.push({
+      id: 'activity-default',
+      label: `${activeYearName ?? `${defaultActivityRange.from} – ${defaultActivityRange.to}`} (by completion date)`,
+      onRemove: () => applyWith({ date: undefined, periodAll: true }),
+    });
   }
 
   // When the term selection is exactly the active year, say so in one chip. Three chips
@@ -262,14 +332,23 @@ export default function AnalyticsFilters({
     return range.from && range.to && fmt(range.from) === fmt(date.from) && fmt(range.to) === fmt(date.to);
   });
 
+  const isUsingDefaultActivityWindow =
+    scopeDraft === 'activity' && !periodAllDraft && !date?.from && !date?.to && defaultActivityRange != null;
+
   const dateLabel = date?.from
-    ? date.to
-      ? `${format(date.from, 'd MMM y')} – ${format(date.to, 'd MMM y')}`
-      : format(date.from, 'd MMM y')
-    : 'All time';
+    ? matchedActivityYear
+      ? `${matchedActivityYear.name}${matchedActivityYear.isActive ? ' (Active)' : ''}`
+      : date.to
+        ? `${format(date.from, 'd MMM y')} – ${format(date.to, 'd MMM y')}`
+        : format(date.from, 'd MMM y')
+    : isUsingDefaultActivityWindow
+      ? `${activeYearName ?? 'Active year'} (Active)`
+      : 'All time';
+
+  const hasDateActive = Boolean(date?.from || isUsingDefaultActivityWindow);
 
   const exportCsv = () => {
-    const params = buildParams({ date, selected, groupBy });
+    const params = buildParams({ date, selected, groupBy, scope: scopeDraft, periodAll: periodAllDraft });
     params.delete('groupBy');
     window.open(`/api/analytics/export?${params.toString()}`, '_blank');
   };
@@ -293,16 +372,57 @@ export default function AnalyticsFilters({
           : "border-gray-200 bg-white/95 supports-[backdrop-filter]:bg-white/85"
       )}
     >
-      <div>
-        {/* Row 1 — date range first, then the dimensions, then the view control */}
-        <div className="flex flex-col gap-3 py-3 lg:flex-row lg:items-center lg:justify-between">
-          <div className="flex flex-wrap items-center gap-2">
+      <div className="divide-y divide-gray-200/70">
+        {/* Row 1 — Scope & Date range on the left; Group by & Export on the right */}
+        <div className="flex flex-wrap items-center justify-between gap-3 py-2.5">
+          <div className="flex flex-wrap items-center gap-2.5">
+            {/* Scope mode switch: By completion date (default) vs By course term */}
+            <div
+              className="inline-flex h-9 items-center rounded-lg border border-gray-200 bg-white p-0.5 text-xs font-medium shadow-2xs"
+              title="By completion date credits videos delivered or approved in the date range across all terms (including multi-term carry-over). By course term audits projects commissioned in specific terms."
+            >
+              <button
+                type="button"
+                onClick={() =>
+                  applyWith({
+                    scope: 'activity',
+                    periodAll: false,
+                    selected: { ...selected, terms: [] },
+                  })
+                }
+                className={cn(
+                  'whitespace-nowrap rounded-md px-2.5 py-1 transition-colors',
+                  scopeDraft === 'activity'
+                    ? 'bg-[var(--brand)] text-white shadow-xs'
+                    : 'text-gray-500 hover:text-gray-900',
+                )}
+              >
+                By completion date
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  applyWith({
+                    scope: 'term',
+                    periodAll: false,
+                    selected: { ...selected, terms: selected.terms.length > 0 ? selected.terms : defaultTermIds },
+                  })
+                }
+                className={cn(
+                  'whitespace-nowrap rounded-md px-2.5 py-1 transition-colors',
+                  scopeDraft === 'term'
+                    ? 'bg-gray-900 text-white shadow-xs'
+                    : 'text-gray-500 hover:text-gray-900',
+                )}
+              >
+                By course term
+              </button>
+            </div>
+
             <Popover
               open={dateOpen}
               onOpenChange={next => {
                 setDateOpen(next);
-                // Same contract as the dimension dropdowns: picking a range and clicking
-                // away applies it. The explicit button below is a shortcut, not the only way.
                 handlePanelOpenChange(next);
               }}
             >
@@ -310,26 +430,64 @@ export default function AnalyticsFilters({
                 <Button
                   variant="outline"
                   className={cn(
-                    "h-9 justify-start px-3 text-left text-sm font-normal",
-                    date?.from ? "border-blue-200 bg-blue-50 text-blue-800 hover:bg-blue-100" : "text-gray-600"
+                    "h-9 justify-start bg-white px-3 text-left text-xs font-medium",
+                    hasDateActive ? "border-blue-200 bg-blue-50 text-blue-800 hover:bg-blue-100" : "text-gray-600"
                   )}
                 >
-                  <CalendarIcon className="mr-2 h-4 w-4 shrink-0" />
+                  <CalendarIcon className="mr-1.5 h-3.5 w-3.5 shrink-0" />
                   {activePreset ? activePreset.label : dateLabel}
                 </Button>
               </PopoverTrigger>
               <PopoverContent className="w-auto p-0" align="start">
                 <div className="border-b p-1.5">
                   <p className="px-2 py-1 text-xs font-semibold uppercase tracking-wider text-gray-500">
-                    Project requested
+                    {scopeDraft === 'activity' ? 'Completion / delivery period' : 'Project requested'}
                   </p>
+                  {scopeDraft === 'activity' && activityYears.length > 0 && (
+                    <div className="mb-1 border-b border-gray-100 pb-1">
+                      {activityYears.map(yr => {
+                        const isActive = matchedActivityYear?.name === yr.name;
+                        return (
+                          <button
+                            key={yr.name}
+                            type="button"
+                            onClick={() => {
+                              setPeriodAllDraft(false);
+                              if (yr.isActive && defaultActivityRange?.from === yr.from && defaultActivityRange?.to === yr.to) {
+                                setDate(undefined);
+                              } else {
+                                setDate({ from: new Date(yr.from), to: new Date(yr.to) });
+                              }
+                            }}
+                            className={cn(
+                              "flex w-full items-center justify-between rounded px-2 py-1.5 text-sm transition-colors",
+                              isActive ? "font-medium text-blue-800" : "text-gray-700 hover:bg-gray-100"
+                            )}
+                          >
+                            <span>
+                              {yr.name}
+                              {yr.isActive && (
+                                <span className="ml-1.5 text-[11px] font-normal text-gray-400">
+                                  Active year
+                                </span>
+                              )}
+                            </span>
+                            {isActive && <Check className="h-4 w-4" strokeWidth={3} />}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
                   {DATE_PRESETS.map(preset => {
                     const isActive = activePreset?.label === preset.label;
                     return (
                       <button
                         key={preset.label}
                         type="button"
-                        onClick={() => setDate(preset.range())}
+                        onClick={() => {
+                          setPeriodAllDraft(false);
+                          setDate(preset.range());
+                        }}
                         className={cn(
                           "flex w-full items-center justify-between rounded px-2 py-1.5 text-sm transition-colors",
                           isActive ? "font-medium text-blue-800" : "text-gray-700 hover:bg-gray-100"
@@ -342,14 +500,17 @@ export default function AnalyticsFilters({
                   })}
                   <button
                     type="button"
-                    onClick={() => setDate(undefined)}
+                    onClick={() => {
+                      setDate(undefined);
+                      setPeriodAllDraft(true);
+                    }}
                     className={cn(
                       "flex w-full items-center justify-between rounded px-2 py-1.5 text-sm transition-colors",
-                      !date?.from && !date?.to ? "font-medium text-blue-800" : "text-gray-700 hover:bg-gray-100"
+                      !hasDateActive ? "font-medium text-blue-800" : "text-gray-700 hover:bg-gray-100"
                     )}
                   >
                     All time
-                    {!date?.from && !date?.to && <Check className="h-4 w-4" strokeWidth={3} />}
+                    {!hasDateActive && <Check className="h-4 w-4" strokeWidth={3} />}
                   </button>
                 </div>
                 <Calendar
@@ -357,19 +518,22 @@ export default function AnalyticsFilters({
                   mode="range"
                   defaultMonth={date?.from}
                   selected={date}
-                  onSelect={setDate}
+                  onSelect={(next) => {
+                    setDate(next);
+                    if (next?.from) setPeriodAllDraft(false);
+                  }}
                   numberOfMonths={2}
                 />
                 <div className="flex items-center justify-between border-t p-2">
                   <span className="pl-1 text-xs text-gray-500">
-                    {date?.from ? dateLabel : 'No range selected'}
+                    {dateLabel}
                   </span>
                   <Button
                     size="sm"
                     className="h-7 text-xs"
                     onClick={() => {
                       setDateOpen(false);
-                      applyWith({ date });
+                      applyWith({ date, periodAll: periodAllDraft });
                     }}
                   >
                     Apply dates
@@ -378,22 +542,19 @@ export default function AnalyticsFilters({
               </PopoverContent>
             </Popover>
 
-            <span aria-hidden className="hidden h-5 w-px bg-gray-200 lg:block" />
-
-            <CheckboxFilter title="Category" options={categories} selected={selected.categories} onChange={v => setDimension('categories', v)} onOpenChange={handlePanelOpenChange} />
-            <CheckboxFilter title="Faculties" options={faculties} selected={selected.faculties} onChange={v => setDimension('faculties', v)} onOpenChange={handlePanelOpenChange} />
-            <CheckboxFilter title="Programs" options={prodi} selected={selected.prodi} onChange={v => setDimension('prodi', v)} onOpenChange={handlePanelOpenChange} />
-            <CheckboxFilter title="Lecturers" options={lecturers} selected={selected.lecturers} onChange={v => setDimension('lecturers', v)} onOpenChange={handlePanelOpenChange} />
-            <CheckboxFilter title="Terms" options={terms} selected={selected.terms} onChange={v => setDimension('terms', v)} onOpenChange={handlePanelOpenChange} />
-            <CheckboxFilter title="Editors" options={editors} selected={selected.editors} onChange={v => setDimension('editors', v)} onOpenChange={handlePanelOpenChange} />
+            <span className="hidden text-xs text-gray-500 xl:inline">
+              {scopeDraft === 'activity'
+                ? 'Credits work delivered or approved in this window across all terms'
+                : 'Audits projects belonging to the selected terms'}
+            </span>
           </div>
 
-          <div className="flex items-center gap-2">
-            {/* Grouping changes how the breakdown chart is cut, it does not narrow the
-                data — so it sits apart from the filters and applies on its own. */}
-            <label className="hidden text-xs font-medium text-gray-500 xl:block">Group by</label>
+          <div className="flex shrink-0 items-center gap-2">
+            <label className="hidden whitespace-nowrap text-xs font-medium text-gray-500 sm:block">
+              Group by
+            </label>
             <Select value={groupBy} onValueChange={value => applyWith({ groupBy: value })}>
-              <SelectTrigger className="h-9 w-[150px]">
+              <SelectTrigger className="h-9 w-[140px] bg-white text-xs font-medium">
                 <SelectValue placeholder="Group by…" />
               </SelectTrigger>
               <SelectContent>
@@ -409,14 +570,27 @@ export default function AnalyticsFilters({
             <Button
               variant="outline"
               size="sm"
-              className="h-9 text-gray-600"
+              className="h-9 bg-white text-xs font-medium text-gray-700"
               onClick={exportCsv}
               title="Download the current selection as CSV"
             >
-              <Download className="mr-1.5 h-4 w-4" />
+              <Download className="mr-1.5 h-3.5 w-3.5" />
               Export
             </Button>
           </div>
+        </div>
+
+        {/* Row 2 — All six dimension filters cleanly grouped together */}
+        <div className="flex flex-wrap items-center gap-2 py-2.5">
+          <span className="mr-0.5 text-[11px] font-semibold uppercase tracking-wide text-gray-400">
+            Filters
+          </span>
+          <CheckboxFilter title="Category" options={categories} selected={selected.categories} onChange={v => setDimension('categories', v)} onOpenChange={handlePanelOpenChange} />
+          <CheckboxFilter title="Faculties" options={faculties} selected={selected.faculties} onChange={v => setDimension('faculties', v)} onOpenChange={handlePanelOpenChange} />
+          <CheckboxFilter title="Programs" options={prodi} selected={selected.prodi} onChange={v => setDimension('prodi', v)} onOpenChange={handlePanelOpenChange} />
+          <CheckboxFilter title="Lecturers" options={lecturers} selected={selected.lecturers} onChange={v => setDimension('lecturers', v)} onOpenChange={handlePanelOpenChange} />
+          <CheckboxFilter title="Terms" options={terms} selected={selected.terms} onChange={v => setDimension('terms', v)} onOpenChange={handlePanelOpenChange} />
+          <CheckboxFilter title="Editors" options={editors} selected={selected.editors} onChange={v => setDimension('editors', v)} onOpenChange={handlePanelOpenChange} />
         </div>
 
         {/* Row 2 — states plainly that this is a subset, names the subset, and offers the way out */}

@@ -34,9 +34,23 @@ export interface MetricVideo {
     main_editor_id?: string | null;
     due_date?: string | null;
     delivered_at?: string | null;
+    completed_at?: string | null;
+    audio_done?: boolean | null;
+    is_ai_video?: boolean | null;
     video_link?: string | null;
     has_english_subtitle?: boolean | null;
     has_indonesian_subtitle?: boolean | null;
+}
+
+export interface MetricDeliverable {
+    id?: number | null;
+    title?: string | null;
+    deliverable_type?: string | null;
+    assignee_id?: string | null;
+    status: string;
+    due_date?: string | null;
+    delivered_at?: string | null;
+    completed_at?: string | null;
 }
 
 export interface MetricProject {
@@ -50,17 +64,19 @@ export interface MetricProject {
     project_category?: string | null;
     work_scope?: string[] | null;
     requester_name?: string | null;
-    faculties?: { name?: string | null } | null;
+    faculties?: { name?: string | null; short_name?: string | null } | null;
     prodi?: { name?: string | null } | null;
     lecturers?: { name?: string | null } | null;
     terms?: { name?: string | null } | null;
     videos?: MetricVideo[] | null;
+    project_deliverables?: MetricDeliverable[] | null;
     project_assignments?: { profile_id: string; role: string }[] | null;
     feedback_submission?: FeedbackRow | FeedbackRow[] | null;
 }
 
 export interface FeedbackRow {
     submitted_at?: string | null;
+    created_at?: string | null;
     rating_final_product?: number | null;
     rating_pre_production?: number | null;
     rating_communication?: number | null;
@@ -70,6 +86,10 @@ export interface FeedbackRow {
     rating_recommendation?: number | null;
     /** "Are there any service aspects that you think need improvement?" — a Yes/No. */
     needs_improvement?: boolean | null;
+    /** Qualitative response when lecturer noted aspects to improve. */
+    improvement_aspects?: string | null;
+    /** General qualitative feedback / comments about the overall experience. */
+    overall_experience_comments?: string | null;
 }
 
 // ---------------------------------------------------------------------------
@@ -101,9 +121,132 @@ export function isProjectOngoing(project: MetricProject): boolean {
 /** §15 — a video the lecturer has approved. */
 export const isVideoCompleted = (video: MetricVideo) => video.status === 'Done';
 
+/** §15 — a video already handed over to the lecturer (in Review, Done, or carrying a delivery stamp). */
+export const isVideoDelivered = (video: MetricVideo) =>
+    video.delivered_at != null || video.status === 'Review' || video.status === 'Done';
+
+/** §15 — handed over to the lecturer and still awaiting final approval. */
+export const isVideoAwaitingApproval = (video: MetricVideo) => video.status === 'Review';
+
 /** §15 — not yet completed, in a project that is neither parked nor finished. */
 export function isVideoInProduction(video: MetricVideo, project: MetricProject): boolean {
     return !isVideoCompleted(video) && !isProjectParked(project) && !isProjectCompleted(project);
+}
+
+/**
+ * Resolves the best available completion timestamp for a video:
+ * `videos.completed_at` (stamped by DB trigger) first, then the latest `'Approved'`
+ * entry from `video_feedback_log` when provided.
+ */
+export function videoCompletedTimestamp(
+    video: MetricVideo,
+    approvedAtByVideo?: Map<number, number>,
+): number | null {
+    if (video.completed_at) {
+        const ts = parseISO(video.completed_at).getTime();
+        if (!Number.isNaN(ts)) return ts;
+    }
+    if (video.id != null && approvedAtByVideo) {
+        const ts = approvedAtByVideo.get(video.id);
+        if (ts != null) return ts;
+    }
+    return null;
+}
+
+/**
+ * Checks whether a single video has delivery or completion activity inside `[fromMs, toMs]`.
+ *
+ * When `fallbackInWindowTerm` is true (e.g., an academic-year activity window and the parent
+ * project belongs to a term of that year), legacy undated `Done` videos with neither
+ * `delivered_at` nor `completed_at` still count so historical in-year work is never dropped.
+ */
+export function videoInActivityWindow(
+    video: MetricVideo,
+    project: MetricProject,
+    options: {
+        fromMs: number | null;
+        toMs: number | null;
+        approvedAtByVideo?: Map<number, number>;
+        includeActiveQueue?: boolean;
+        fallbackInWindowTerm?: boolean;
+    },
+): boolean {
+    const { fromMs, toMs, approvedAtByVideo, includeActiveQueue, fallbackInWindowTerm } = options;
+    const inRange = (ts: number | null) => {
+        if (ts == null) return false;
+        if (fromMs != null && ts < fromMs) return false;
+        if (toMs != null && ts > toMs) return false;
+        return true;
+    };
+
+    const deliveredTs = video.delivered_at ? parseISO(video.delivered_at).getTime() : null;
+    const completedTs = videoCompletedTimestamp(video, approvedAtByVideo);
+
+    if (inRange(deliveredTs) || inRange(completedTs)) return true;
+
+    // Live work currently in production is shown in active/current activity windows
+    if (includeActiveQueue && isVideoInProduction(video, project)) return true;
+
+    // Undated legacy Done videos from projects actually belonging to the selected year's terms
+    if (
+        fallbackInWindowTerm &&
+        isVideoCompleted(video) &&
+        deliveredTs == null &&
+        completedTs == null
+    ) {
+        return true;
+    }
+
+    return false;
+}
+
+/**
+ * Filters a project list down to only the videos active/delivered/completed within an
+ * Activity Period window `[from, to]`, regardless of the parent project's `term_id`.
+ * Projects with zero matching videos are dropped unless they are 0-video non-video projects
+ * belonging to `fallbackTermIds` (so Graphic Design / Events don't vanish in year-level sheets).
+ */
+export function filterProjectsByActivityPeriod<T extends MetricProject>(
+    projects: T[],
+    options: {
+        from: string | null;
+        to: string | null;
+        approvedAtByVideo?: Map<number, number>;
+        includeActiveQueue?: boolean;
+        fallbackTermIds?: number[];
+    },
+): T[] {
+    const fromMs = options.from ? parseISO(options.from).getTime() : null;
+    const toMs = options.to ? endOfDay(parseISO(options.to)).getTime() : null;
+    const fallbackSet = new Set(options.fallbackTermIds ?? []);
+
+    const result: T[] = [];
+    for (const project of projects) {
+        const termNum = project.term_id != null ? Number(project.term_id) : null;
+        const fallbackInWindowTerm = termNum != null && fallbackSet.has(termNum);
+        const allVideos = project.videos ?? [];
+
+        if (allVideos.length === 0) {
+            if (fallbackInWindowTerm) result.push(project);
+            continue;
+        }
+
+        const matchedVideos = allVideos.filter(v =>
+            videoInActivityWindow(v, project, {
+                fromMs,
+                toMs,
+                approvedAtByVideo: options.approvedAtByVideo,
+                includeActiveQueue: options.includeActiveQueue,
+                fallbackInWindowTerm,
+            }),
+        );
+
+        if (matchedVideos.length > 0) {
+            result.push({ ...project, videos: matchedVideos });
+        }
+    }
+
+    return result;
 }
 
 /** Minutes, from the two columns videos store them in. */
@@ -166,6 +309,10 @@ export function summarisePunctuality(
 
 export interface EditorCredit {
     completedVideos: number;
+    /** Handed over to lecturer (`Review`), awaiting final sign-off — separate from completed (§15). */
+    deliveredAwaitingApproval: number;
+    /** Recorded runtime of videos currently sitting in `Review`. */
+    deliveredAwaitingApprovalMinutes: number;
     videosInProduction: number;
     /** Minutes of COMPLETED video only — work in production has no final runtime. */
     minutesCompleted: number;
@@ -220,13 +367,24 @@ export function editorCredit(projects: MetricProject[], profileId: string): Edit
     }
 
     const completed = pairs.filter(p => isVideoCompleted(p.video));
+    const delivered = pairs.filter(p => isVideoDelivered(p.video));
+    const awaitingApproval = pairs.filter(
+        p => isVideoAwaitingApproval(p.video) && isVideoInProduction(p.video, p.project),
+    );
+    const deliveredAwaitingApproval = awaitingApproval.length;
+    const deliveredAwaitingApprovalMinutes = awaitingApproval.reduce(
+        (sum, p) => sum + runtimeMinutes(p.video),
+        0,
+    );
 
     return {
         completedVideos: completed.length,
+        deliveredAwaitingApproval,
+        deliveredAwaitingApprovalMinutes,
         videosInProduction: pairs.filter(p => isVideoInProduction(p.video, p.project)).length,
         minutesCompleted: completed.reduce((sum, p) => sum + runtimeMinutes(p.video), 0),
-        // Punctuality is measured on delivered work, so completed videos are the population.
-        punctuality: summarisePunctuality(completed),
+        // Punctuality is measured on all handed-over videos (matching Analytics On-Time table).
+        punctuality: summarisePunctuality(delivered),
         projects: [...byProject.values()].sort((a, b) => b.credited - a.credited),
         faculties: [...faculties].sort(),
     };
@@ -295,6 +453,60 @@ export function projectRoleCredit(
         videosInProduction,
         minutesCompleted,
         faculties: [...faculties].sort(),
+    };
+}
+
+export interface DeliverableCredit {
+    completed: number;
+    inReview: number;
+    inProgress: number;
+    total: number;
+    byType: { type: string; completed: number; total: number }[];
+    projects: { project: MetricProject; completed: number; total: number }[];
+}
+
+/**
+ * Non-video deliverable credit for one member (`project_deliverables.assignee_id`).
+ * Strictly separate from video runtime minutes (AI_README §16).
+ */
+export function deliverableCredit(projects: MetricProject[], profileId: string): DeliverableCredit {
+    let completed = 0;
+    let inReview = 0;
+    let inProgress = 0;
+    const typeMap = new Map<string, { type: string; completed: number; total: number }>();
+    const projRows: { project: MetricProject; completed: number; total: number }[] = [];
+
+    for (const project of projects) {
+        const items = (project.project_deliverables ?? []).filter(d => d.assignee_id === profileId);
+        if (items.length === 0) continue;
+
+        let pDone = 0;
+        for (const item of items) {
+            const type = item.deliverable_type?.trim() || 'Other';
+            const tRow = typeMap.get(type) ?? { type, completed: 0, total: 0 };
+            tRow.total++;
+            if (item.status === 'Done') {
+                completed++;
+                pDone++;
+                tRow.completed++;
+            } else if (item.status === 'Review') {
+                inReview++;
+            } else if (!isProjectParked(project)) {
+                inProgress++;
+            }
+            typeMap.set(type, tRow);
+        }
+
+        projRows.push({ project, completed: pDone, total: items.length });
+    }
+
+    return {
+        completed,
+        inReview,
+        inProgress,
+        total: completed + inReview + inProgress,
+        byType: [...typeMap.values()].sort((a, b) => b.total - a.total),
+        projects: projRows.sort((a, b) => b.total - a.total),
     };
 }
 
@@ -457,6 +669,107 @@ export function satisfaction(projects: MetricProject[]): SatisfactionSummary {
         flaggedImprovement: rated.filter(r => r.feedback.needs_improvement).length,
         categories,
     };
+}
+
+export interface FeedbackCommentEntry {
+    projectId: number;
+    courseName: string;
+    lecturerName: string | null;
+    facultyName: string | null;
+    termName: string | null;
+    submittedAt: string;
+    overallScore: number | null;
+    ratings: {
+        preProduction: number | null;
+        communication: number | null;
+        quality: number | null;
+        timeliness: number | null;
+        finalProduct: number | null;
+        recommendation: number | null;
+    };
+    needsImprovement: boolean;
+    improvementAspects: string | null;
+    overallComments: string | null;
+}
+
+/**
+ * Normalizes free-text lecturer feedback, stripping empty or placeholder values
+ * like `-`, `—`, `n/a`, or `none` so blank submissions don't clutter qualitative views.
+ */
+export function cleanFeedbackText(raw?: string | null): string | null {
+    if (!raw) return null;
+    const trimmed = raw.replace(/\u00a0/g, ' ').trim();
+    if (!trimmed) return null;
+    if (/^[-–—.]+$/.test(trimmed)) return null;
+    if (/^(n\/?a|none|tidak ada|ga ada|gak ada|-)$/i.test(trimmed)) return null;
+    return trimmed;
+}
+
+/**
+ * Collects unique project-level feedback submissions with their qualitative notes and
+ * per-category scores, sorted newest-first. Deduplicates identical text across
+ * `improvement_aspects` and `overall_experience_comments`.
+ */
+export function collectFeedbackComments(projects: MetricProject[]): FeedbackCommentEntry[] {
+    const seen = new Set<number>();
+    const entries: FeedbackCommentEntry[] = [];
+
+    for (const project of projects) {
+        if (seen.has(project.id)) continue;
+        const fb = firstFeedback(project);
+        if (!fb?.submitted_at) continue;
+        seen.add(project.id);
+
+        const pos = (v?: number | null) => (typeof v === 'number' && v > 0 ? v : null);
+        const preProduction = pos(fb.rating_pre_production);
+        const communication = pos(fb.rating_communication);
+        const quality = pos(fb.rating_quality);
+        const timeliness = pos(fb.rating_timeliness);
+        const finalProduct = pos(fb.rating_final_product);
+        const recommendation = pos(fb.rating_recommendation);
+
+        const coreScores = [preProduction, communication, quality, timeliness, finalProduct].filter(
+            (v): v is number => v != null,
+        );
+        const overallScore =
+            coreScores.length > 0
+                ? coreScores.reduce((a, b) => a + b, 0) / coreScores.length
+                : null;
+
+        const improvementAspects = cleanFeedbackText(fb.improvement_aspects);
+        let overallComments = cleanFeedbackText(fb.overall_experience_comments);
+        if (
+            improvementAspects &&
+            overallComments &&
+            improvementAspects.toLowerCase() === overallComments.toLowerCase()
+        ) {
+            // Some lecturers copy-paste the exact same sentence into both text boxes.
+            overallComments = null;
+        }
+
+        entries.push({
+            projectId: project.id,
+            courseName: project.course_name?.trim() || `Project #${project.id}`,
+            lecturerName: project.lecturers?.name?.trim() || project.requester_name?.trim() || null,
+            facultyName: project.faculties?.short_name?.trim() || project.faculties?.name?.trim() || null,
+            termName: project.terms?.name?.trim() || null,
+            submittedAt: fb.submitted_at,
+            overallScore,
+            ratings: {
+                preProduction,
+                communication,
+                quality,
+                timeliness,
+                finalProduct,
+                recommendation,
+            },
+            needsImprovement: Boolean(fb.needs_improvement),
+            improvementAspects,
+            overallComments,
+        });
+    }
+
+    return entries.sort((a, b) => b.submittedAt.localeCompare(a.submittedAt));
 }
 
 // ---------------------------------------------------------------------------

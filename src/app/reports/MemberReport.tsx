@@ -9,6 +9,7 @@
 'use client';
 
 import {
+    deliverableCredit,
     editorCredit,
     isProjectCompleted,
     isProjectOngoing,
@@ -56,6 +57,8 @@ type Props = {
     member: ReportMember;
     projects: MetricProject[];
     termNames: string[];
+    scope?: 'activity' | 'term';
+    periodLabel?: string | null;
     generatedAt: string;
     team: TeamTotals;
 };
@@ -95,9 +98,19 @@ const ROLE_RATINGS: Record<string, string[]> = {
     'Assistant Videographer': ['Quality', 'Final product'],
 };
 
-export default function MemberReport({ member, projects, termNames, generatedAt, team }: Props) {
+export default function MemberReport({
+    member,
+    projects,
+    termNames,
+    scope = 'term',
+    periodLabel = null,
+    generatedAt,
+    team,
+}: Props) {
     const editor = editorCredit(projects, member.id);
     const isEditor = editor.completedVideos > 0 || editor.videosInProduction > 0;
+    const deliverables = deliverableCredit(projects, member.id);
+    const hasDeliverables = deliverables.total > 0;
 
     const roleSections = PROJECT_ROLES
         .filter(role => member.projectRoles.includes(role))
@@ -105,7 +118,7 @@ export default function MemberReport({ member, projects, termNames, generatedAt,
         .filter(section => section.credit.projects.length > 0);
 
     const theme = roleTheme(member.role);
-    const nothingToReport = !isEditor && roleSections.length === 0;
+    const nothingToReport = !isEditor && !hasDeliverables && roleSections.length === 0;
 
     const avgLength = editor.completedVideos > 0
         ? editor.minutesCompleted / editor.completedVideos
@@ -151,17 +164,18 @@ export default function MemberReport({ member, projects, termNames, generatedAt,
     return (
         <article className="report-page flex flex-col p-[13mm] text-[10pt] text-gray-900 shadow-lg print:shadow-none">
             <Masthead
-                kicker="Work report"
+                kicker={scope === 'activity' ? 'Work report · Activity period' : 'Work report'}
                 title={member.full_name}
                 chip={member.role ?? 'No role assigned'}
                 chipClass={theme.headingClass}
                 terms={termNames}
+                periodLabel={periodLabel}
                 generatedAt={generatedAt}
             />
 
             {nothingToReport ? (
                 <p className="report-block mt-6 rounded border border-dashed border-gray-300 p-6 text-center text-gray-500">
-                    No work recorded in {termNames.length === 1 ? 'this term' : 'these terms'}.
+                    No work recorded in {scope === 'activity' ? 'this activity period' : termNames.length === 1 ? 'this term' : 'these terms'}.
                 </p>
             ) : (
                 <div className="mt-7 flex-1 space-y-7">
@@ -169,12 +183,27 @@ export default function MemberReport({ member, projects, termNames, generatedAt,
                         <>
                             <SectionRule>Editing</SectionRule>
 
-                            <section className="report-block grid grid-cols-5 gap-2.5">
-                                <Figure value={String(editor.completedVideos)} label="videos completed" lead />
-                                <Figure value={formatMinutes(editor.minutesCompleted)} label="runtime" lead />
-                                <Figure value={`${avgLength.toFixed(1)}m`} label="avg per video" />
-                                <Figure value={String(editor.videosInProduction)} label="in production" />
-                                <Figure value={String(editor.projects.length)} label="projects" />
+                            <section className="report-block space-y-2">
+                                <div className="grid grid-cols-5 gap-2.5">
+                                    <Figure value={String(editor.completedVideos)} label="videos completed" lead />
+                                    <Figure value={formatMinutes(editor.minutesCompleted)} label="runtime" lead />
+                                    <Figure value={`${avgLength.toFixed(1)}m`} label="avg per video" />
+                                    <Figure value={String(editor.videosInProduction)} label="in production" />
+                                    <Figure value={String(editor.projects.length)} label="projects" />
+                                </div>
+                                {editor.deliveredAwaitingApproval > 0 && (
+                                    <p className="rounded border border-blue-200/80 bg-blue-50/60 px-3 py-1.5 text-[8pt] text-blue-900">
+                                        <span className="font-semibold">
+                                            +{editor.deliveredAwaitingApproval}{' '}
+                                            {editor.deliveredAwaitingApproval === 1 ? 'video' : 'videos'}
+                                            {editor.deliveredAwaitingApprovalMinutes > 0
+                                                ? ` (${formatMinutes(editor.deliveredAwaitingApprovalMinutes)})`
+                                                : ''}{' '}
+                                            delivered, awaiting lecturer approval
+                                        </span>{' '}
+                                        — handed over by the editor and counted in on-time delivery below, but kept separate from approved output.
+                                    </p>
+                                )}
                             </section>
 
                             {team.completedVideos > 0 && (
@@ -205,6 +234,7 @@ export default function MemberReport({ member, projects, termNames, generatedAt,
                             <section>
                                 <SectionTitle keepWithNext>Videos per project</SectionTitle>
                                 <ProjectBars
+                                    showTermTag={scope === 'activity'}
                                     rows={editor.projects.map(r => ({
                                         project: r.project,
                                         completed: r.completed,
@@ -222,6 +252,41 @@ export default function MemberReport({ member, projects, termNames, generatedAt,
                             )}
 
                             <OnTime punctuality={editor.punctuality} />
+                        </>
+                    )}
+
+                    {hasDeliverables && (
+                        <>
+                            <SectionRule>Non-video deliverables</SectionRule>
+
+                            <section className="report-block grid grid-cols-4 gap-2.5">
+                                <Figure value={String(deliverables.completed)} label="deliverables done" lead />
+                                <Figure value={String(deliverables.inReview)} label="in review" />
+                                <Figure value={String(deliverables.inProgress)} label="in progress" />
+                                <Figure value={String(deliverables.projects.length)} label="projects" />
+                            </section>
+
+                            <section className="report-block">
+                                <SectionTitle>By deliverable type</SectionTitle>
+                                <ul className="mt-2.5 grid grid-cols-2 gap-2 text-[8.5pt]">
+                                    {deliverables.byType.map(row => (
+                                        <li
+                                            key={row.type}
+                                            className="flex items-baseline justify-between rounded border border-gray-200 px-3 py-1.5"
+                                        >
+                                            <span className="truncate font-medium text-gray-800">{row.type}</span>
+                                            <span className="ml-2 shrink-0 tabular-nums text-gray-600">
+                                                {row.completed}/{row.total} done
+                                            </span>
+                                        </li>
+                                    ))}
+                                </ul>
+                            </section>
+
+                            <p className="report-block text-[7.5pt] leading-relaxed text-gray-500">
+                                Non-video deliverables (graphic design, slide decks, event photography, copy) are
+                                tracked separately from video editing minutes and never summed with runtime.
+                            </p>
                         </>
                     )}
 

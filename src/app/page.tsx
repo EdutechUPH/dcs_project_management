@@ -1,9 +1,16 @@
 import { createClient } from '@/lib/supabase/server';
+import { redirect } from 'next/navigation';
 import Link from 'next/link';
 import DashboardFilters from './DashboardFilters';
-import NeedsAttention, { type OverdueItem, type ReviewGroup, type UnassignedItem } from './NeedsAttention';
+import NeedsAttention, {
+  type OverdueItem,
+  type ReadyToCloseItem,
+  type ReviewGroup,
+  type UnassignedItem,
+} from './NeedsAttention';
 import { type Project } from '@/lib/types';
 import { memberOptions } from '@/lib/roles';
+import { projectDeadlineState } from '@/lib/dates';
 import { DataTable } from './projects/data-table/data-table';
 import { columns } from './projects/data-table/columns';
 import { DashboardStats } from './DashboardStats';
@@ -32,6 +39,16 @@ type StatsVideo = {
   title: string | null;
   main_editor_id: string | null;
   delivered_at: string | null;
+  due_date: string | null;
+};
+
+type StatsDeliverable = {
+  id: number;
+  project_id: number;
+  title: string | null;
+  status: string;
+  due_date: string | null;
+  assignee_id: string | null;
 };
 
 type StatsProject = {
@@ -44,6 +61,7 @@ type StatsProject = {
   term_id: number | string | null;
   lecturer_id: number | string | null;
   videos: StatsVideo[] | null;
+  project_deliverables?: StatsDeliverable[] | null;
   project_assignments: { role: string }[] | null;
   // PostgREST returns a one-to-one embed as an object, but has returned an array here
   // historically, so both shapes are handled when reading it.
@@ -55,6 +73,34 @@ const MAIN_EDITOR_ROLE = 'Main Editor / Videographer';
 export default async function HomePage({ searchParams }: { searchParams: Promise<{ [key: string]: string | undefined }> }) {
   const supabase = await createClient();
   const resolvedSearchParams = await searchParams;
+
+  // DCS & Instructional Designers land on their personal home (`/my-projects`) when opening
+  // the bare root URL `/`. Passing `?all=1` (from the "All Projects" sidebar link) or any
+  // explicit filter/tab/page stays on the full Dashboard.
+  const hasExplicitDashboardIntent =
+    resolvedSearchParams.all === '1' ||
+    resolvedSearchParams.status !== undefined ||
+    resolvedSearchParams.page !== undefined ||
+    resolvedSearchParams.query !== undefined ||
+    resolvedSearchParams.faculty !== undefined ||
+    resolvedSearchParams.term !== undefined ||
+    resolvedSearchParams.teamMember !== undefined ||
+    resolvedSearchParams.lecturer !== undefined ||
+    resolvedSearchParams.category !== undefined;
+
+  if (!hasExplicitDashboardIntent) {
+    const { data: { user } } = await supabase.auth.getUser();
+    if (user) {
+      const { data: me } = await supabase
+        .from('profiles')
+        .select('role')
+        .eq('id', user.id)
+        .single();
+      if (me?.role && me.role !== 'Admin') {
+        redirect('/my-projects');
+      }
+    }
+  }
 
   // Pagination Logic
   const currentPage = Number(resolvedSearchParams.page) || 1;
@@ -94,18 +140,29 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
     { data: faculties },
     { data: profiles },
     { data: lecturers },
+    deliverablesStatsRes,
   ] = await Promise.all([
     memberIds
       ? supabase.from('project_assignments').select('project_id').in('profile_id', memberIds)
       : Promise.resolve({ data: null }),
     supabase
       .from('projects')
-      .select('id, course_name, due_date, status, project_category, faculty_id, term_id, lecturer_id, videos(status, main_editor_id, title, delivered_at), project_assignments(role), feedback_submission(submitted_at)'),
+      .select('id, course_name, due_date, status, project_category, faculty_id, term_id, lecturer_id, videos(status, main_editor_id, title, delivered_at, due_date), project_assignments(role), feedback_submission(submitted_at)'),
     getYearScope(supabase),
     supabase.from('faculties').select('id, name'),
     supabase.from('profiles').select('id, full_name, role'),
     supabase.from('lecturers').select('id, name'),
+    supabase.from('project_deliverables').select('id, project_id, title, status, due_date, assignee_id'),
   ]);
+
+  const deliverablesByProject = new Map<number, StatsDeliverable[]>();
+  if (!deliverablesStatsRes.error && deliverablesStatsRes.data) {
+    for (const d of deliverablesStatsRes.data as StatsDeliverable[]) {
+      const list = deliverablesByProject.get(d.project_id) ?? [];
+      list.push(d);
+      deliverablesByProject.set(d.project_id, list);
+    }
+  }
 
   const statsTeamMemberIds: number[] | null = memberIds
     ? (assignmentsResult.data || []).map(a => a.project_id as number)
@@ -124,7 +181,10 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
     return !['Pending', 'Cancelled'].includes(p.status || 'Active');
   };
 
-  const trackedProjects = (allStatsData ?? []) as StatsProject[];
+  const trackedProjects = ((allStatsData ?? []) as StatsProject[]).map(p => ({
+    ...p,
+    project_deliverables: deliverablesByProject.get(p.id) ?? [],
+  }));
 
   // --- ACADEMIC YEAR SCOPE ---
   //
@@ -211,16 +271,23 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
     cancelled: everyProject.filter(p => !isCompleted(p) && p.status === 'Cancelled').length,
   };
 
-  const overdueProjects = globalIncomplete.filter(p =>
-    p.due_date && new Date(p.due_date) < new Date()
+  // Compute honest deliverable-level deadline state once per ongoing project:
+  // respects per-video due dates and never counts Review or 100%-approved courses as team-overdue.
+  const deadlineByProject = new Map(
+    globalIncomplete.map(p => [p.id, projectDeadlineState(p)]),
+  );
+
+  const overdueProjects = globalIncomplete.filter(
+    p => deadlineByProject.get(p.id)?.kind === 'team_overdue',
   );
   const globalOverdue = overdueProjects.length;
 
-  // The videos actually at stake behind the overdue count. A project one video short of
-  // done and a project with 46 outstanding are both "1 overdue" without this.
-  const globalOverdueVideos = overdueProjects.reduce((acc, p) =>
-    acc + (p.videos ?? []).filter(v => v.status !== 'Done').length, 0
-  );
+  // The team-owed items actually past their effective deadline behind the overdue count.
+  const globalOverdueVideos = overdueProjects.reduce((acc, p) => {
+    const dl = deadlineByProject.get(p.id);
+    if (!dl) return acc;
+    return acc + (dl.overdueItemCount > 0 ? dl.overdueItemCount : dl.teamOwedCount);
+  }, 0);
 
   const undeliveredVideos = (projects: StatsProject[]) =>
     projects.reduce((acc, p) => acc + (p.videos ?? []).filter(v => v.status !== 'Done').length, 0);
@@ -242,19 +309,38 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
   const now = new Date();
   const daysSince = (iso: string) => Math.max(0, Math.round((now.getTime() - new Date(iso).getTime()) / 86_400_000));
 
-  const overdueItems: OverdueItem[] = globalIncomplete
-    .filter(p => p.due_date && new Date(p.due_date) < now)
-    .map(p => ({
-      projectId: p.id,
-      courseName: p.course_name ?? `Project ${p.id}`,
-      daysLate: daysSince(p.due_date!),
-      remaining: (p.videos ?? []).filter(v => v.status !== 'Done').length,
-      // Present only when the term sits outside the active year, so the pill appears
-      // where it informs. Overdue and out-of-year are independent facts: a project can be
-      // late for a term that has not even started.
-      outOfYearTerm: scopingToYear ? outOfYearTerm(p, yearScope) : null,
-    }))
+  const overdueItems: OverdueItem[] = overdueProjects
+    .map(p => {
+      const dl = deadlineByProject.get(p.id)!;
+      return {
+        projectId: p.id,
+        courseName: p.course_name ?? `Project ${p.id}`,
+        daysLate: dl.daysLate,
+        remaining: dl.teamOwedCount,
+        overdueItemCount: dl.overdueItemCount,
+        isPerItemDeadline: dl.isPerItemDeadline,
+        // Present only when the term sits outside the active year, so the pill appears
+        // where it informs. Overdue and out-of-year are independent facts: a project can be
+        // late for a term that has not even started.
+        outOfYearTerm: scopingToYear ? outOfYearTerm(p, yearScope) : null,
+      };
+    })
     .sort((a, b) => b.daysLate - a.daysLate);
+
+  // Ongoing projects whose videos are 100% approved — no longer overdue or in production,
+  // just waiting on lecturer feedback submission or final status closeout.
+  const readyToCloseItems: ReadyToCloseItem[] = globalIncomplete
+    .filter(p => deadlineByProject.get(p.id)?.kind === 'all_items_done')
+    .map(p => {
+      const dl = deadlineByProject.get(p.id)!;
+      return {
+        projectId: p.id,
+        courseName: p.course_name ?? `Project ${p.id}`,
+        totalItems: dl.totalItemCount,
+        outOfYearTerm: scopingToYear ? outOfYearTerm(p, yearScope) : null,
+      };
+    })
+    .sort((a, b) => b.totalItems - a.totalItems);
 
   // Every video sitting with a lecturer, whether or not its wait can be measured, grouped
   // by course. Chasing is one conversation per lecturer rather than per video — 20 videos
@@ -366,6 +452,7 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
   // explains itself in place rather than looking like a stray.
   const tableRows = ((projects ?? []) as Project[]).map(p => ({
     ...p,
+    project_deliverables: deliverablesByProject.get(p.id) as Project['project_deliverables'],
     outOfYearTerm: scopingToYear ? outOfYearTerm({ term_id: p.term_id }, yearScope) : null,
   }));
 
@@ -472,6 +559,7 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
         inReview={reviewGroups}
         reviewVideoCount={reviewVideoCount}
         unassigned={unassignedItems}
+        readyToClose={readyToCloseItems}
         reviewUndated={reviewUndated}
         inheritedEditorVideos={inheritedEditorVideos}
       />

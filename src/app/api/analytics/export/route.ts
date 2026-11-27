@@ -1,4 +1,7 @@
+import { endOfDay, parseISO } from 'date-fns';
 import { createClient } from '@/lib/supabase/server';
+import { academicYearDateBounds, getYearScope } from '@/lib/academic-year';
+import { videoInActivityWindow, type MetricProject, type MetricVideo } from '@/lib/reports/metrics';
 import { NextRequest, NextResponse } from 'next/server';
 
 export async function GET(request: NextRequest) {
@@ -10,7 +13,9 @@ export async function GET(request: NextRequest) {
         return value.split(",");
     };
 
-    // --- Read all filters from the URL ---
+    // --- Read all filters from the URL (mirrors AnalyticsPage defaults) ---
+    const scope = searchParams.get('scope') === 'term' ? 'term' : 'activity';
+    const periodAll = searchParams.get('period') === 'all';
     const from = searchParams.get('from');
     const to = searchParams.get('to');
     const facultyIds = toArray(searchParams.get('faculties'));
@@ -20,8 +25,14 @@ export async function GET(request: NextRequest) {
     const editorIds = toArray(searchParams.get('editors'));
     const categories = toArray(searchParams.get('categories'));
 
+    const yearScope = await getYearScope(supabase);
+    const defaultActivityRange = academicYearDateBounds(yearScope.active?.name);
+    const effectiveActivityFrom =
+        scope === 'activity' ? (periodAll ? null : (from ?? defaultActivityRange?.from ?? null)) : null;
+    const effectiveActivityTo =
+        scope === 'activity' ? (periodAll ? null : (to ?? defaultActivityRange?.to ?? null)) : null;
+
     // --- Query videos + related project/editor info ---
-    // Using the same query structure as AnalyticsPage to ensure consistency
     let query = supabase
         .from("videos")
         .select(
@@ -39,8 +50,8 @@ export async function GET(request: NextRequest) {
         );
 
     // Apply filters
-    if (from) query = query.gte("projects.created_at", from);
-    if (to) query = query.lte("projects.created_at", to);
+    if (scope === 'term' && from) query = query.gte("projects.created_at", from);
+    if (scope === 'term' && to) query = query.lte("projects.created_at", to);
     if (facultyIds) query = query.in("projects.faculty_id", facultyIds);
     if (prodiIds) query = query.in("projects.prodi_id", prodiIds);
     if (lecturerIds) query = query.in("projects.lecturer_id", lecturerIds);
@@ -48,11 +59,56 @@ export async function GET(request: NextRequest) {
     if (categories) query = query.in("projects.project_category", categories);
     if (editorIds) query = query.in("main_editor_id", editorIds);
 
-    const { data: videos, error } = await query;
+    const { data: rawVideos, error } = await query;
 
     if (error) {
         console.error("Error exporting analytics data:", error);
         return NextResponse.json({ error: 'Failed to fetch data' }, { status: 500 });
+    }
+
+    let videos = (rawVideos ?? []) as Record<string, unknown>[];
+
+    if (scope === 'activity' && (effectiveActivityFrom || effectiveActivityTo)) {
+        const rawIds = videos.map(v => v.id).filter((id): id is number => typeof id === 'number');
+        const { data: logs } = rawIds.length > 0
+            ? await supabase
+                .from('video_feedback_log')
+                .select('video_id, created_at')
+                .eq('status_context', 'Approved')
+                .in('video_id', rawIds)
+            : { data: [] as { video_id: number; created_at: string | null }[] };
+        const approvedAtByVideo = new Map<number, number>();
+        for (const row of logs ?? []) {
+            if (!row.created_at) continue;
+            const ts = parseISO(row.created_at).getTime();
+            const cur = approvedAtByVideo.get(row.video_id);
+            if (cur == null || ts > cur) approvedAtByVideo.set(row.video_id, ts);
+        }
+
+        const fromMs = effectiveActivityFrom ? parseISO(effectiveActivityFrom).getTime() : null;
+        const toMs = effectiveActivityTo ? endOfDay(parseISO(effectiveActivityTo)).getTime() : null;
+        const nowMs = Date.now();
+        const includesToday = (fromMs == null || nowMs >= fromMs) && (toMs == null || nowMs <= toMs);
+        const matchedYear = yearScope.years.find(y => {
+            const b = academicYearDateBounds(y.name);
+            return b && b.from === effectiveActivityFrom && b.to === effectiveActivityTo;
+        });
+        const fallbackTermSet = matchedYear
+            ? new Set(yearScope.terms.filter(t => t.academic_year_id === matchedYear.id).map(t => t.id))
+            : new Set<number>();
+
+        videos = videos.filter(v => {
+            const proj = v.projects as unknown as MetricProject | null;
+            if (!proj) return false;
+            const projTermNum = proj.term_id != null ? Number(proj.term_id) : null;
+            return videoInActivityWindow(v as unknown as MetricVideo, proj, {
+                fromMs,
+                toMs,
+                approvedAtByVideo,
+                includeActiveQueue: includesToday,
+                fallbackInWindowTerm: projTermNum != null && fallbackTermSet.has(projTermNum),
+            });
+        });
     }
 
     // --- Convert to CSV ---

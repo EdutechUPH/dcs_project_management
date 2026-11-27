@@ -18,7 +18,17 @@ export type OverdueItem = {
     courseName: string;
     daysLate: number;
     remaining: number;
+    /** Number of team-owed videos/deliverables past their effective deadline (0 for project-level only). */
+    overdueItemCount?: number;
+    /** True when the driving deadline is a per-video/deliverable override rather than the project due date. */
+    isPerItemDeadline?: boolean;
     /** Set only when the project's term sits outside the active academic year. */
+    outOfYearTerm: OutOfYearTerm | null;
+};
+export type ReadyToCloseItem = {
+    projectId: number;
+    courseName: string;
+    totalItems: number;
     outOfYearTerm: OutOfYearTerm | null;
 };
 /**
@@ -43,6 +53,8 @@ type Props = {
     overdue: OverdueItem[];
     inReview: ReviewGroup[];
     unassigned: UnassignedItem[];
+    /** Ongoing projects whose videos/deliverables are 100% approved, awaiting feedback or closeout. */
+    readyToClose?: ReadyToCloseItem[];
     /** Videos across all those groups — the headline count, since courses is not the unit. */
     reviewVideoCount: number;
     /** In-review videos with no recorded hand-off date, so their wait can't be measured. */
@@ -182,21 +194,30 @@ export default function NeedsAttention({
     overdue,
     inReview,
     unassigned,
+    readyToClose = [],
     reviewVideoCount,
     reviewUndated,
     inheritedEditorVideos,
 }: Props) {
     const nothingToDo = overdue.length === 0 && inReview.length === 0 && unassigned.length === 0;
 
-    const overdueRows: Row[] = overdue.map(item => ({
-        key: String(item.projectId),
-        href: `/projects/${item.projectId}`,
-        metric: `${item.daysLate}d`,
-        metricHint: `${item.daysLate} days past the agreed due date`,
-        title: item.courseName,
-        detail: item.remaining === 0 ? "all videos done" : `${item.remaining} left`,
-        badge: item.outOfYearTerm ? <OutOfYearPill value={item.outOfYearTerm} /> : undefined,
-    }));
+    const overdueRows: Row[] = overdue.map(item => {
+        const count = item.overdueItemCount ?? 0;
+        const detail = count > 0
+            ? `${count} ${count === 1 ? "item" : "items"} past due${item.isPerItemDeadline ? " (custom date)" : ""}`
+            : item.remaining > 0
+                ? `${item.remaining} still in progress`
+                : "past project deadline";
+        return {
+            key: String(item.projectId),
+            href: `/projects/${item.projectId}`,
+            metric: `${item.daysLate}d`,
+            metricHint: `${item.daysLate} days past the earliest overdue deadline`,
+            title: item.courseName,
+            detail,
+            badge: item.outOfYearTerm ? <OutOfYearPill value={item.outOfYearTerm} /> : undefined,
+        };
+    });
 
     const reviewRows: Row[] = inReview.map(group => ({
         key: String(group.projectId),
@@ -260,6 +281,7 @@ export default function NeedsAttention({
                         empty="Nothing past its deadline"
                         rows={overdueRows}
                         className="sm:border-l sm:border-gray-200 sm:px-6"
+                        note="Ongoing projects with unfinished work still on our team that is past its deadline. Videos already sent to a lecturer for review or 100% approved are not counted as overdue."
                     />
 
                     <Column
@@ -294,6 +316,33 @@ export default function NeedsAttention({
                         }
                     />
                 </div>
+
+                {readyToClose.length > 0 && (
+                    <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-gray-200/80 pt-3.5 text-xs">
+                        <span className="inline-flex items-center gap-1.5 font-semibold text-emerald-700">
+                            <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
+                            Ready to close ({readyToClose.length}):
+                        </span>
+                        <span className="text-gray-500">
+                            All videos approved — send feedback link or mark Done:
+                        </span>
+                        <div className="flex flex-wrap items-center gap-1.5">
+                            {readyToClose.map(item => (
+                                <Link
+                                    key={item.projectId}
+                                    href={`/projects/${item.projectId}`}
+                                    className="inline-flex items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50/80 px-2.5 py-0.5 font-medium text-emerald-800 transition-colors hover:border-emerald-300 hover:bg-emerald-100"
+                                >
+                                    <span className="max-w-[14rem] truncate">{item.courseName}</span>
+                                    <span className="tabular-nums text-[11px] text-emerald-700/80">
+                                        {item.totalItems}/{item.totalItems}
+                                    </span>
+                                    {item.outOfYearTerm && <OutOfYearPill value={item.outOfYearTerm} />}
+                                </Link>
+                            ))}
+                        </div>
+                    </div>
+                )}
             </CardContent>
         </Card>
     );

@@ -63,7 +63,21 @@ export default function VideoEditForm({
   const [videoStatus, setVideoStatus] = useState(video.status);
   const [language, setLanguage] = useState(video.language || 'Indonesian');
   const [editorId, setEditorId] = useState(video.main_editor_id || projectMainEditorId || '');
+  const [videoLink, setVideoLink] = useState(video.video_link || '');
+  const [durationMinutes, setDurationMinutes] = useState(
+    video.duration_minutes ? String(video.duration_minutes) : '',
+  );
+  const [durationSeconds, setDurationSeconds] = useState(
+    video.duration_seconds ? String(video.duration_seconds) : '',
+  );
   const [showEditorConfirm, setShowEditorConfirm] = useState(false);
+
+  const requiresCompletionFields = videoStatus === 'Review' || videoStatus === 'Done';
+  const missingLink = requiresCompletionFields && !videoLink.trim();
+  const missingDuration =
+    requiresCompletionFields &&
+    (Number(durationMinutes) || 0) <= 0 &&
+    (Number(durationSeconds) || 0) <= 0;
 
   const nameOf = (id: string) => profiles.find(p => p.id === id)?.full_name ?? 'Unassigned';
   const originalEditorId = video.main_editor_id || projectMainEditorId || '';
@@ -97,6 +111,17 @@ export default function VideoEditForm({
         action={action}
         ref={formRef}
         onSubmit={event => {
+          if (missingLink || missingDuration) {
+            event.preventDefault();
+            const msg =
+              missingLink && missingDuration
+                ? 'Please add a Video Link and Duration before moving this video to Review or Done.'
+                : missingLink
+                  ? 'Please add a Video Link before moving this video to Review or Done.'
+                  : 'Please enter the video Duration before moving this video to Review or Done.';
+            toast.error(msg);
+            return;
+          }
           // Only a change of editor needs confirming; every other field is harmless.
           if (editorChanged && !showEditorConfirm) {
             event.preventDefault();
@@ -286,29 +311,44 @@ export default function VideoEditForm({
 
           {/* Video Link */}
           <div>
-            <FieldLabel>Video Link</FieldLabel>
+            <FieldLabel required={requiresCompletionFields}>Video Link</FieldLabel>
             <input
               type="text"
               name="video_link"
-              defaultValue={video.video_link || ''}
+              value={videoLink}
               placeholder="https://…"
-              className={cn(FIELD_INPUT_CLASS, 'mt-1.5 bg-white')}
-              onChange={handleFieldChange}
+              className={cn(
+                FIELD_INPUT_CLASS,
+                'mt-1.5 bg-white',
+                missingLink && 'border-amber-400 focus:border-amber-500',
+              )}
+              onChange={e => {
+                setVideoLink(e.target.value);
+                handleFieldChange();
+              }}
             />
           </div>
 
           {/* Duration */}
           <div>
-            <FieldLabel>Duration</FieldLabel>
+            <FieldLabel required={requiresCompletionFields}>Duration</FieldLabel>
             <div className="mt-1.5 flex items-center gap-2">
               <div className="relative flex-1">
                 <input
                   type="number"
+                  min={0}
                   name="duration_minutes"
                   placeholder="0"
-                  defaultValue={video.duration_minutes || ''}
-                  className={cn(FIELD_INPUT_CLASS, 'bg-white pr-11')}
-                  onChange={handleFieldChange}
+                  value={durationMinutes}
+                  className={cn(
+                    FIELD_INPUT_CLASS,
+                    'bg-white pr-11',
+                    missingDuration && 'border-amber-400 focus:border-amber-500',
+                  )}
+                  onChange={e => {
+                    setDurationMinutes(e.target.value);
+                    handleFieldChange();
+                  }}
                 />
                 <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-xs font-medium text-slate-400">
                   min
@@ -317,11 +357,20 @@ export default function VideoEditForm({
               <div className="relative flex-1">
                 <input
                   type="number"
+                  min={0}
+                  max={59}
                   name="duration_seconds"
                   placeholder="0"
-                  defaultValue={video.duration_seconds || ''}
-                  className={cn(FIELD_INPUT_CLASS, 'bg-white pr-11')}
-                  onChange={handleFieldChange}
+                  value={durationSeconds}
+                  className={cn(
+                    FIELD_INPUT_CLASS,
+                    'bg-white pr-11',
+                    missingDuration && 'border-amber-400 focus:border-amber-500',
+                  )}
+                  onChange={e => {
+                    setDurationSeconds(e.target.value);
+                    handleFieldChange();
+                  }}
                 />
                 <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-xs font-medium text-slate-400">
                   sec
@@ -389,6 +438,21 @@ export default function VideoEditForm({
             />
           </div>
         </div>
+
+        {(missingLink || missingDuration) && (
+          <div className="flex items-center gap-2 rounded-lg border border-amber-300 bg-amber-50 px-3.5 py-2.5 text-xs font-medium text-amber-900">
+            <AlertCircle className="h-4 w-4 shrink-0 text-amber-600" />
+            <span>
+              To set status to <strong>{videoStatus}</strong>, please fill in{' '}
+              {missingLink && missingDuration
+                ? 'both Video Link and Duration'
+                : missingLink
+                  ? 'the Video Link'
+                  : 'the video Duration'}
+              .
+            </span>
+          </div>
+        )}
 
         <div className="flex justify-end gap-2.5 border-t border-[var(--brand-border)] pt-4">
           <button

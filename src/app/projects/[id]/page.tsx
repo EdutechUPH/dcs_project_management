@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 import EditProjectDetails from './EditProjectDetails';
 import VideoList from './VideoList';
+import DeliverableList from './DeliverableList';
 import AssignedTeam from './AssignedTeam';
 import FeedbackManager from './FeedbackManager';
 import { StatusBadge } from '@/components/insight/StatusBadge';
@@ -27,22 +28,30 @@ import {
   normalizeCategory,
   normalizeWorkScope,
 } from '@/lib/project-categories';
-import { daysUntil, deadlineLabel, deadlineTone, formatDate } from '@/lib/dates';
+import { deadlineLabel, deadlineTone, formatDate, formatDateShort, projectDeadlineState } from '@/lib/dates';
 import { isProjectCompleted, type MetricProject } from '@/lib/reports/metrics';
 import { cn } from '@/lib/utils';
 import { cleanEmail, cleanText } from '@/lib/normalize';
 import {
   type LecturerDirectoryItem,
   type Project as ProjectType,
+  type ProjectDeliverable,
   type Video,
 } from '@/lib/types';
 
 export const revalidate = 0;
 
-export default async function ProjectDetailPage({ params }: { params: Promise<{ id: string }> }) {
+export default async function ProjectDetailPage({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ id: string }>;
+  searchParams: Promise<{ [key: string]: string | undefined }>;
+}) {
   const supabase = await createClient();
-  const { id } = await params;
+  const [{ id }, resolvedSearch] = await Promise.all([params, searchParams]);
   const projectId = id;
+  const initialFilterMine = resolvedSearch.mine === '1';
 
   if (!projectId || projectId === 'undefined' || isNaN(Number(projectId))) {
     console.error('Invalid Project ID:', projectId);
@@ -85,6 +94,18 @@ export default async function ProjectDetailPage({ params }: { params: Promise<{ 
     .select('status, project_assignments(profile_id), videos(status)')
     .or('status.is.null,status.not.in.(Done,Pending,Cancelled)');
 
+  const dueDateChangesPromise = supabase
+    .from('due_date_changes')
+    .select('id', { count: 'exact', head: true })
+    .eq('project_id', projectId);
+
+  const deliverablesPromise = supabase
+    .from('project_deliverables')
+    .select('*')
+    .eq('project_id', projectId)
+    .order('position', { ascending: true })
+    .order('id', { ascending: true });
+
   const [
     { data: { user } },
     { data: project, error },
@@ -96,6 +117,8 @@ export default async function ProjectDetailPage({ params }: { params: Promise<{ 
     universityUnitsRes,
     lecturersRes,
     { data: activeProjectsData },
+    dueDateChangesRes,
+    deliverablesRes,
   ] = await Promise.all([
     supabase.auth.getUser(),
     projectPromise,
@@ -107,7 +130,15 @@ export default async function ProjectDetailPage({ params }: { params: Promise<{ 
     universityUnitsPromise,
     lecturersPromise,
     activeWorkloadPromise,
+    dueDateChangesPromise,
+    deliverablesPromise,
   ]);
+
+  const rescheduleCount = !dueDateChangesRes.error ? (dueDateChangesRes.count ?? 0) : 0;
+  const deliverablesTableAvailable = !deliverablesRes.error;
+  const deliverables: ProjectDeliverable[] = deliverablesTableAvailable
+    ? ((deliverablesRes.data ?? []) as ProjectDeliverable[])
+    : [];
 
   const rawTerms =
     yearScope.terms.length > 0
@@ -241,19 +272,49 @@ export default async function ProjectDetailPage({ params }: { params: Promise<{ 
   const videos = (project.videos ?? []) as Video[];
   const totalVideos = videos.length;
   const doneVideos = videos.filter(v => v.status === 'Done').length;
+  const totalDeliverables = deliverables.length;
+  const doneDeliverables = deliverables.filter(d => d.status === 'Done').length;
   const inReviewVideos = videos.filter(v => v.status === 'Review').length;
   const revisionVideos = videos.filter(
     v => v.status === 'Video Editing' && Boolean(v.revision_notes),
   ).length;
-  const progressPct = totalVideos > 0 ? Math.round((doneVideos / totalVideos) * 100) : 0;
+  const totalTrackedItems = totalVideos + totalDeliverables;
+  const doneTrackedItems = doneVideos + doneDeliverables;
+  const progressPct = totalTrackedItems > 0 ? Math.round((doneTrackedItems / totalTrackedItems) * 100) : 0;
 
   const completed = isProjectCompleted(project as unknown as MetricProject);
-  const daysLeft = completed ? null : daysUntil(project.due_date);
-  const dueTone = deadlineTone(daysLeft);
+  const deadlineState = projectDeadlineState(
+    {
+      status: project.status,
+      due_date: project.due_date,
+      videos,
+      project_deliverables: deliverables,
+    },
+    { isCompleted: completed },
+  );
+  const dueTone = deadlineTone(deadlineState.daysLeft);
 
   const category = normalizeCategory(project.project_category);
   const categoryCfg = getCategoryConfig(category);
   const workScope = normalizeWorkScope(project.work_scope, project.project_type);
+
+  const NON_VIDEO_SERVICES = new Set([
+    'Graphic Design',
+    'Materials Preparation',
+    'Event Documentation',
+    'Copywriting',
+    'Presenting',
+    'Live Streaming',
+  ]);
+  const showDeliverablesSection =
+    deliverables.length > 0 ||
+    workScope.some(s => NON_VIDEO_SERVICES.has(s)) ||
+    ['Graphic Design', 'Workshop', 'Event Documentation', 'Social Media', 'Podcast'].includes(category);
+
+  const defaultDeliverableAssigneeId =
+    (project.project_assignments ?? []).find((a: { role: string; profile_id?: string; profiles?: { id: string } | null }) =>
+      ['Graphic Designer', 'Documenter / Photographer', 'Live Stream Operator'].includes(a.role),
+    )?.profile_id ?? null;
 
   const resolvedFacultyName =
     (project as unknown as { faculties?: { name: string } | null }).faculties?.name ??
@@ -353,20 +414,24 @@ export default async function ProjectDetailPage({ params }: { params: Promise<{ 
                   <Film className="h-3.5 w-3.5 text-slate-400" />
                   Progress
                 </span>
-                {totalVideos > 0 && (
+                {totalTrackedItems > 0 && (
                   <span className="tabular-nums text-slate-700">{progressPct}%</span>
                 )}
               </div>
-              {totalVideos > 0 ? (
+              {totalTrackedItems > 0 ? (
                 <>
                   <p className="mt-1 text-sm font-semibold text-slate-900">
-                    {doneVideos} of {totalVideos} {totalVideos === 1 ? 'video' : 'videos'} completed
+                    {totalVideos > 0 && totalDeliverables > 0
+                      ? `${doneVideos}/${totalVideos} videos · ${doneDeliverables}/${totalDeliverables} deliverables`
+                      : totalVideos > 0
+                        ? `${doneVideos} of ${totalVideos} ${totalVideos === 1 ? 'video' : 'videos'} completed`
+                        : `${doneDeliverables} of ${totalDeliverables} ${totalDeliverables === 1 ? 'deliverable' : 'deliverables'} completed`}
                   </p>
                   <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-slate-200/90">
                     <div
                       className={cn(
                         'h-full rounded-full transition-all',
-                        doneVideos === totalVideos ? 'bg-emerald-500' : 'bg-[var(--brand)]',
+                        doneTrackedItems === totalTrackedItems ? 'bg-emerald-500' : 'bg-[var(--brand)]',
                       )}
                       style={{ width: `${progressPct}%` }}
                     />
@@ -385,28 +450,61 @@ export default async function ProjectDetailPage({ params }: { params: Promise<{ 
               )}
             </div>
 
-            {/* 2. Deadline (+ Event/Recording Date when present) */}
+            {/* 2. Deadline (Next Team Due vs Project Target + Reschedule Count) */}
             <div className="px-6 py-3.5 sm:border-l sm:border-slate-200/80 lg:border-l-0">
-              <div className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-slate-500">
-                <Calendar className="h-3.5 w-3.5 text-slate-400" />
-                Deadline
+              <div className="flex items-center justify-between gap-2 text-xs font-semibold uppercase tracking-wide text-slate-500">
+                <span className="flex items-center gap-1.5">
+                  <Calendar className="h-3.5 w-3.5 text-slate-400" />
+                  {deadlineState.isPerItemDeadline ? 'Next Due Date' : 'Deadline'}
+                </span>
+                {rescheduleCount > 0 && (
+                  <span
+                    className="rounded-full border border-slate-200 bg-white px-2 py-0.5 text-[10px] font-semibold normal-case tracking-normal text-slate-600"
+                    title={`Project due date was moved ${rescheduleCount} ${rescheduleCount === 1 ? 'time' : 'times'}`}
+                  >
+                    Rescheduled {rescheduleCount}×
+                  </span>
+                )}
               </div>
               <p className="mt-1 text-sm font-semibold text-slate-900">
-                {formatDate(project.due_date)}
+                {deadlineState.kind === 'all_items_done'
+                  ? 'All items approved'
+                  : deadlineState.kind === 'waiting_lecturer'
+                    ? `Waiting on lecturer (${deadlineState.reviewCount})`
+                    : formatDate(deadlineState.effectiveDueDate ?? project.due_date)}
               </p>
               <p
                 className={cn(
                   'mt-0.5 text-xs font-medium',
-                  completed
+                  completed || deadlineState.kind === 'all_items_done'
                     ? 'text-emerald-700'
-                    : dueTone === 'critical'
-                      ? 'text-red-600'
-                      : dueTone === 'warning'
-                        ? 'text-amber-700'
-                        : 'text-slate-500',
+                    : deadlineState.kind === 'waiting_lecturer'
+                      ? 'text-blue-700'
+                      : dueTone === 'critical'
+                        ? 'text-red-600'
+                        : dueTone === 'warning'
+                          ? 'text-amber-700'
+                          : 'text-slate-500',
                 )}
               >
-                {completed ? 'Project completed' : deadlineLabel(daysLeft)}
+                {completed
+                  ? 'Project completed'
+                  : deadlineState.kind === 'all_items_done'
+                    ? `Target ${formatDateShort(project.due_date)} · ready to close`
+                    : deadlineState.kind === 'waiting_lecturer'
+                      ? `Target ${formatDateShort(project.due_date)} · team queue clear`
+                      : deadlineState.kind === 'team_overdue'
+                        ? `${deadlineLabel(deadlineState.daysLeft)}${
+                            deadlineState.overdueItemCount > 0
+                              ? ` (${deadlineState.overdueItemCount} ${deadlineState.overdueItemCount === 1 ? 'item' : 'items'})`
+                              : ''
+                          }`
+                        : deadlineLabel(deadlineState.daysLeft)}
+                {deadlineState.isPerItemDeadline && project.due_date && (
+                  <span className="font-normal text-slate-500">
+                    {' · '}Project: {formatDateShort(project.due_date)}
+                  </span>
+                )}
                 {project.taping_date && (
                   <span className="font-normal text-slate-500">
                     {' · '}
@@ -502,12 +600,27 @@ export default async function ProjectDetailPage({ params }: { params: Promise<{ 
               masterLists={masterLists}
               userRole={userProfile?.role || ''}
             />
+            {showDeliverablesSection && (
+              <DeliverableList
+                projectId={project.id}
+                projectDueDate={project.due_date}
+                deliverables={deliverables}
+                profiles={profiles || []}
+                defaultAssigneeId={defaultDeliverableAssigneeId}
+                tableAvailable={deliverablesTableAvailable}
+              />
+            )}
             <VideoList
               videos={videos}
               projectId={project.id}
               projectDueDate={project.due_date}
+              projectCategory={category}
+              workScope={workScope}
               profiles={profiles || []}
               assignments={project.project_assignments || []}
+              currentUserId={user?.id ?? null}
+              currentUserRole={userProfile?.role ?? null}
+              initialFilterMine={initialFilterMine}
             />
           </div>
 

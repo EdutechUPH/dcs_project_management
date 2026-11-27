@@ -1,6 +1,7 @@
 // src/app/analytics/StackedWorkloadChart.tsx
 "use client";
 
+import { useState } from "react";
 import {
     Bar,
     BarChart,
@@ -16,26 +17,55 @@ import { ChartCard, EmptyState, Legend } from "./ui";
 import { AXIS, INK, SERIES, TOOLTIP_LABEL_STYLE, TOOLTIP_STYLE, formatMinutes, truncate } from "./chart-theme";
 import { Users } from "lucide-react";
 
-type WorkloadData = {
+export type EditorRuntimeRow = {
     name: string;
-    [key: string]: string | number;
+    approvedStandardMinutes: number;
+    approvedAiMinutes: number;
+    inReviewMinutes: number;
+    inReviewVideos: number;
+    inReviewMissingDuration: number;
 };
 
 type ChartProps = {
-    data: WorkloadData[];
+    data: EditorRuntimeRow[];
     title: string;
 };
 
 const MAX_LABEL_LEN = 20;
 const BAR_SLOT = 46;
+const STANDARD_COLOR = SERIES[0]; // Solid blue
+const AI_VIDEO_COLOR = SERIES[6]; // Violet (from validated SERIES palette)
+const IN_REVIEW_COLOR = "#93c5fd"; // Soft blue for delivered, waiting on lecturer
 
 export default function StackedWorkloadChart({ data, title }: ChartProps) {
-    const keys = data.length > 0 ? Object.keys(data[0]).filter(k => k !== "name") : [];
-    const rowTotal = (row: WorkloadData) =>
-        keys.reduce((sum, k) => sum + (Number(row[k]) || 0), 0);
+    const [includeInReview, setIncludeInReview] = useState(true);
+
+    const totalStandardAll = data.reduce((sum, r) => sum + r.approvedStandardMinutes, 0);
+    const totalAiAll = data.reduce((sum, r) => sum + r.approvedAiMinutes, 0);
+    const totalApprovedAll = totalStandardAll + totalAiAll;
+    const totalInReviewAll = data.reduce((sum, r) => sum + r.inReviewMinutes, 0);
+    const totalInReviewVideos = data.reduce((sum, r) => sum + r.inReviewVideos, 0);
+    const totalMissingDuration = data.reduce((sum, r) => sum + r.inReviewMissingDuration, 0);
+
+    const hasAi = totalAiAll > 0;
+    const hasInReview = totalInReviewAll > 0 || totalInReviewVideos > 0;
+    const showInReviewSegment = includeInReview && totalInReviewAll > 0;
 
     const rows = data
-        .map(row => ({ ...row, __total: rowTotal(row) }))
+        .map(row => {
+            const standard = Math.round(row.approvedStandardMinutes * 10) / 10;
+            const ai = Math.round(row.approvedAiMinutes * 10) / 10;
+            const inReview = showInReviewSegment ? Math.round(row.inReviewMinutes * 10) / 10 : 0;
+            return {
+                name: row.name,
+                ...(hasAi
+                    ? { "Standard video (approved)": standard, "AI video (approved)": ai }
+                    : { Approved: standard }),
+                "In lecturer review": inReview,
+                __total: Math.round((standard + ai + inReview) * 10) / 10,
+            };
+        })
+        .filter(row => row.__total > 0)
         .sort((a, b) => b.__total - a.__total);
 
     const chartHeight = Math.max(200, rows.length * BAR_SLOT + 40);
@@ -51,39 +81,82 @@ export default function StackedWorkloadChart({ data, title }: ChartProps) {
     }
 
     const grandTotal = rows.reduce((sum, r) => sum + r.__total, 0);
-    // Drives the "team avg" reference line. Concentration — how much of the output the
-    // busiest editor carries — is deliberately not computed here: it has its own tile on
-    // the Team Performance tab, and rows are sorted descending so the top bar is the answer.
     const mean = grandTotal / rows.length;
 
-    // One project type means there is nothing to stack; a legend with a single swatch
-    // would just restate the title, so it only appears when there is a real split.
-    const isStacked = keys.length > 1;
+    const bars: { key: string; color: string }[] = hasAi
+        ? [
+              { key: "Standard video (approved)", color: STANDARD_COLOR },
+              { key: "AI video (approved)", color: AI_VIDEO_COLOR },
+              ...(showInReviewSegment ? [{ key: "In lecturer review", color: IN_REVIEW_COLOR }] : []),
+          ]
+        : [
+              { key: "Approved", color: STANDARD_COLOR },
+              ...(showInReviewSegment ? [{ key: "In lecturer review", color: IN_REVIEW_COLOR }] : []),
+          ];
+
+    const isStacked = bars.length > 1;
+
+    const footnote =
+        showInReviewSegment && totalMissingDuration > 0
+            ? `${totalMissingDuration} ${totalMissingDuration === 1 ? "video" : "videos"} in lecturer review ${totalMissingDuration === 1 ? "has" : "have"} no duration recorded yet and ${totalMissingDuration === 1 ? "is" : "are"} not included in the minutes above.`
+            : undefined;
+
+    const summaryParts: string[] = [];
+    if (hasAi) {
+        summaryParts.push(`${formatMinutes(totalStandardAll)} standard`);
+        summaryParts.push(`${formatMinutes(totalAiAll)} AI`);
+    } else if (showInReviewSegment) {
+        summaryParts.push(`${formatMinutes(totalApprovedAll)} approved`);
+    }
+    if (showInReviewSegment) {
+        summaryParts.push(`${formatMinutes(totalInReviewAll)} in review`);
+    }
 
     return (
         <ChartCard
             title={title}
-            description="Finished runtime credited to each video's main editor."
-            titleNote="Translation work is excluded — it produces no new runtime, so counting it would credit the same minutes twice."
+            description={
+                showInReviewSegment
+                    ? "Approved runtime (standard vs AI) plus delivered videos waiting for lecturer review, credited to each video's main editor."
+                    : "Approved runtime credited to each video's main editor."
+            }
+            titleNote="Translation-only work is excluded because it creates no new runtime. Standard video editing (blue), AI video editing (violet), and videos waiting in lecturer review (light blue) are separated by colour."
+            footnote={footnote}
             aside={
-                isStacked ? (
-                    <Legend items={keys.map((k, i) => ({ label: k, color: SERIES[i % SERIES.length] }))} />
-                ) : (
+                <div className="flex flex-col items-end gap-2">
                     <div className="text-right">
                         <p className="text-2xl font-semibold leading-none tracking-tight text-gray-900">
                             {formatMinutes(grandTotal)}
                         </p>
-                        <p className="mt-1 text-xs text-gray-500">produced by {rows.length} editors</p>
+                        <p className="mt-1 text-xs text-gray-500">
+                            {summaryParts.length > 0
+                                ? summaryParts.join(" · ")
+                                : `approved across ${rows.length} ${rows.length === 1 ? "editor" : "editors"}`}
+                        </p>
                     </div>
-                )
+
+                    {hasInReview && (
+                        <label className="inline-flex cursor-pointer items-center gap-2 rounded-lg border border-gray-200 bg-gray-50 px-2.5 py-1 text-xs font-medium text-gray-700 transition-colors hover:bg-gray-100">
+                            <input
+                                type="checkbox"
+                                checked={includeInReview}
+                                onChange={e => setIncludeInReview(e.target.checked)}
+                                className="h-3.5 w-3.5 rounded border-gray-300 accent-[var(--brand)]"
+                            />
+                            Include videos in lecturer review
+                        </label>
+                    )}
+                </div>
             }
-            // No footnote: the team average is the dashed line, the top editor is the tallest
-            // bar, and the credit rule now lives in titleNote. All three were being narrated.
         >
+            {isStacked && (
+                <div className="mb-2 flex justify-end">
+                    <Legend items={bars.map(b => ({ label: b.key, color: b.color }))} />
+                </div>
+            )}
+
             <div style={{ height: chartHeight }} className="w-full">
                 <ResponsiveContainer width="100%" height="100%">
-                    {/* top: 22 leaves room for the "team avg" reference-line label, which recharts
-                        draws above the plot area and will otherwise clip at the container edge. */}
                     <BarChart layout="vertical" data={rows} margin={{ top: 22, right: 68, left: 4, bottom: 4 }}>
                         <CartesianGrid horizontal={false} stroke={INK.grid} strokeWidth={1} />
                         <YAxis
@@ -118,30 +191,33 @@ export default function StackedWorkloadChart({ data, title }: ChartProps) {
                                 fill: INK.muted,
                             }}
                         />
-                        {keys.map((key, index) => (
-                            <Bar
-                                key={key}
-                                dataKey={key}
-                                stackId="workload"
-                                fill={SERIES[index % SERIES.length]}
-                                maxBarSize={24}
-                                stroke={isStacked ? INK.surface : undefined}
-                                strokeWidth={isStacked ? 2 : 0}
-                                radius={index === keys.length - 1 ? [0, 4, 4, 0] : [0, 0, 0, 0]}
-                            >
-                                {index === keys.length - 1 && (
-                                    <LabelList
-                                        dataKey="__total"
-                                        position="right"
-                                        offset={10}
-                                        formatter={(v: unknown) =>
-                                            typeof v === "number" ? `${v.toFixed(0)}m` : ""
-                                        }
-                                        style={{ fontSize: 12, fill: INK.secondary, fontWeight: 600 }}
-                                    />
-                                )}
-                            </Bar>
-                        ))}
+                        {bars.map((bar, index) => {
+                            const isLast = index === bars.length - 1;
+                            return (
+                                <Bar
+                                    key={bar.key}
+                                    dataKey={bar.key}
+                                    stackId="workload"
+                                    fill={bar.color}
+                                    maxBarSize={24}
+                                    stroke={isStacked ? INK.surface : undefined}
+                                    strokeWidth={isStacked ? 1.5 : 0}
+                                    radius={isLast ? [0, 4, 4, 0] : [0, 0, 0, 0]}
+                                >
+                                    {isLast && (
+                                        <LabelList
+                                            dataKey="__total"
+                                            position="right"
+                                            offset={10}
+                                            formatter={(v: unknown) =>
+                                                typeof v === "number" ? `${v.toFixed(0)}m` : ""
+                                            }
+                                            style={{ fontSize: 12, fill: INK.secondary, fontWeight: 600 }}
+                                        />
+                                    )}
+                                </Bar>
+                            );
+                        })}
                     </BarChart>
                 </ResponsiveContainer>
             </div>

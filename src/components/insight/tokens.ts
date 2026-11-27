@@ -83,11 +83,10 @@ export const AXIS = {
   axisLine: false,
 } as const;
 
-/** Pipeline order — the real sequence a video moves through, used for ordinal ramps. */
+/** Pipeline order — the 5 sequential stages a video moves through (audio runs in parallel). */
 export const PIPELINE_STAGES = [
   'Requested',
   'Scheduled for Taping',
-  'Audio Editing',
   'Video Editing',
   'Review',
   'Done',

@@ -6,12 +6,15 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import {
   AlertCircle,
+  AlertTriangle,
   ArrowUpRight,
   Calendar,
   CheckCircle2,
+  ClipboardCheck,
   Eye,
   Film,
   FolderKanban,
+  Headphones,
   RefreshCw,
   Search,
   X,
@@ -39,6 +42,7 @@ export type AttentionRevisionItem = {
   videoTitle: string;
   notes: string;
   isDirectEditor: boolean;
+  isAudioRework?: boolean;
 };
 
 export type AttentionDeadlineItem = {
@@ -47,6 +51,31 @@ export type AttentionDeadlineItem = {
   dueDate: string;
   daysLeft: number;
   remainingVideos: number;
+  hasSubsetMine?: boolean;
+};
+
+export type AttentionAudioItem = {
+  projectId: number;
+  courseName: string;
+  pendingAudioCount: number;
+  totalVideos: number;
+};
+
+export type AttentionMissingInfoItem = {
+  projectId: number;
+  courseName: string;
+  videoId: number;
+  videoTitle: string;
+  missingLink: boolean;
+  missingDuration: boolean;
+};
+
+export type AttentionIdActionItem = {
+  projectId: number;
+  courseName: string;
+  reviewCount: number;
+  allDone: boolean;
+  totalVideos: number;
 };
 
 export type ViewAsOption = {
@@ -73,6 +102,9 @@ type MyProjectsWorkspaceProps = {
   rolesByProjectId: Record<number, string[]>;
   revisionItems: AttentionRevisionItem[];
   urgentDeadlines: AttentionDeadlineItem[];
+  audioQueueItems?: AttentionAudioItem[];
+  missingInfoItems?: AttentionMissingInfoItem[];
+  idActionItems?: AttentionIdActionItem[];
 };
 
 export default function MyProjectsWorkspace({
@@ -89,6 +121,9 @@ export default function MyProjectsWorkspace({
   rolesByProjectId,
   revisionItems,
   urgentDeadlines,
+  audioQueueItems = [],
+  missingInfoItems = [],
+  idActionItems = [],
 }: MyProjectsWorkspaceProps) {
   const router = useRouter();
   const [statusTab, setStatusTab] = useState<StatusTab>('ongoing');
@@ -206,7 +241,12 @@ export default function MyProjectsWorkspace({
     { id: 'all', label: 'All', count: allProjects.length },
   ];
 
-  const hasAttention = revisionItems.length > 0 || urgentDeadlines.length > 0;
+  const hasAttention =
+    revisionItems.length > 0 ||
+    urgentDeadlines.length > 0 ||
+    audioQueueItems.length > 0 ||
+    missingInfoItems.length > 0 ||
+    idActionItems.length > 0;
 
   return (
     <div className="space-y-6">
@@ -293,7 +333,7 @@ export default function MyProjectsWorkspace({
                   </h2>
                 </div>
                 <span className="rounded-full bg-amber-200/80 px-2 py-0.5 text-[11px] font-semibold text-amber-900">
-                  Needs editing
+                  {revisionItems.every(r => r.isAudioRework) ? 'Audio fix' : 'Needs editing'}
                 </span>
               </div>
 
@@ -359,7 +399,11 @@ export default function MyProjectsWorkspace({
                   return (
                     <li key={item.projectId}>
                       <Link
-                        href={`/projects/${item.projectId}`}
+                        href={
+                          item.hasSubsetMine
+                            ? `/projects/${item.projectId}?mine=1`
+                            : `/projects/${item.projectId}`
+                        }
                         className="group flex items-center justify-between gap-3 rounded-xl border border-slate-200/90 bg-slate-50/50 px-3.5 py-2.5 transition-colors hover:border-[var(--brand-border)] hover:bg-white"
                       >
                         <div className="min-w-0 flex-1">
@@ -388,6 +432,124 @@ export default function MyProjectsWorkspace({
                     </li>
                   );
                 })}
+              </ul>
+            </div>
+          )}
+
+          {/* Sound Engineer parallel audio queue */}
+          {audioQueueItems.length > 0 && (
+            <div className="rounded-2xl border border-violet-200/90 bg-violet-50/50 p-5 shadow-2xs">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2 text-violet-950">
+                  <Headphones className="h-4 w-4 text-violet-600" />
+                  <h2 className="text-sm font-bold">
+                    Audio Editing Queue ({audioQueueItems.reduce((s, i) => s + i.pendingAudioCount, 0)} videos)
+                  </h2>
+                </div>
+                <span className="rounded-full bg-violet-100 px-2 py-0.5 text-[11px] font-semibold text-violet-800">
+                  Audio pending
+                </span>
+              </div>
+              <ul className="mt-3 space-y-2">
+                {audioQueueItems.slice(0, 5).map(item => (
+                  <li key={item.projectId}>
+                    <Link
+                      href={`/projects/${item.projectId}`}
+                      className="group flex items-center justify-between gap-3 rounded-xl border border-violet-200/80 bg-white px-3.5 py-2.5 transition-colors hover:border-violet-400"
+                    >
+                      <div className="min-w-0 flex-1">
+                        <p className="truncate text-sm font-semibold text-slate-900 group-hover:text-violet-800">
+                          {item.courseName}
+                        </p>
+                        <p className="mt-0.5 text-xs text-slate-500">
+                          {item.pendingAudioCount} of {item.totalVideos} videos waiting on audio
+                        </p>
+                      </div>
+                      <ArrowUpRight className="h-4 w-4 shrink-0 text-slate-400 group-hover:text-violet-700" />
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+
+          {/* Missing Info nudge (videos in Review/Done missing link or duration) */}
+          {missingInfoItems.length > 0 && (
+            <div className="rounded-2xl border border-orange-200/90 bg-orange-50/50 p-5 shadow-2xs">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2 text-orange-950">
+                  <AlertTriangle className="h-4 w-4 text-orange-600" />
+                  <h2 className="text-sm font-bold">
+                    Missing Video Details ({missingInfoItems.length})
+                  </h2>
+                </div>
+                <span className="rounded-full bg-orange-100 px-2 py-0.5 text-[11px] font-semibold text-orange-800">
+                  Affects reports
+                </span>
+              </div>
+              <ul className="mt-3 space-y-2">
+                {missingInfoItems.slice(0, 4).map(item => (
+                  <li key={item.videoId}>
+                    <Link
+                      href={`/projects/${item.projectId}?mine=1`}
+                      className="group flex items-center justify-between gap-3 rounded-xl border border-orange-200/80 bg-white px-3.5 py-2.5 transition-colors hover:border-orange-400"
+                    >
+                      <div className="min-w-0 flex-1">
+                        <p className="truncate text-sm font-semibold text-slate-900 group-hover:text-orange-800">
+                          {item.videoTitle}
+                        </p>
+                        <p className="mt-0.5 truncate text-xs text-slate-500">
+                          {item.courseName} · Missing{' '}
+                          {item.missingLink && item.missingDuration
+                            ? 'link & duration'
+                            : item.missingLink
+                              ? 'video link'
+                              : 'duration'}
+                        </p>
+                      </div>
+                      <ArrowUpRight className="h-4 w-4 shrink-0 text-slate-400 group-hover:text-orange-700" />
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+
+          {/* Instructional Designer review / closeout queue */}
+          {idActionItems.length > 0 && (
+            <div className="rounded-2xl border border-blue-200/90 bg-blue-50/40 p-5 shadow-2xs">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2 text-blue-950">
+                  <ClipboardCheck className="h-4 w-4 text-blue-600" />
+                  <h2 className="text-sm font-bold">
+                    Courses to Review / Close ({idActionItems.length})
+                  </h2>
+                </div>
+                <span className="rounded-full bg-blue-100 px-2 py-0.5 text-[11px] font-semibold text-blue-800">
+                  ID follow-up
+                </span>
+              </div>
+              <ul className="mt-3 space-y-2">
+                {idActionItems.slice(0, 5).map(item => (
+                  <li key={item.projectId}>
+                    <Link
+                      href={`/projects/${item.projectId}`}
+                      className="group flex items-center justify-between gap-3 rounded-xl border border-blue-200/80 bg-white px-3.5 py-2.5 transition-colors hover:border-blue-400"
+                    >
+                      <div className="min-w-0 flex-1">
+                        <p className="truncate text-sm font-semibold text-slate-900 group-hover:text-blue-800">
+                          {item.courseName}
+                        </p>
+                        <p className="mt-0.5 text-xs text-slate-500">
+                          {item.allDone
+                            ? `All ${item.totalVideos} videos approved — ready to send feedback or close`
+                            : `${item.reviewCount} ${item.reviewCount === 1 ? 'video' : 'videos'} waiting for lecturer review`}
+                        </p>
+                      </div>
+                      <ArrowUpRight className="h-4 w-4 shrink-0 text-slate-400 group-hover:text-blue-700" />
+                    </Link>
+                  </li>
+                ))}
               </ul>
             </div>
           )}

@@ -9,6 +9,7 @@ type SoundEngineerEntry = {
     engineerId: string;
     engineerName: string;
     completedVideos: number;
+    audioPendingVideos?: number;
     activeVideos: number;
     minutesProduced: number;
 };
@@ -35,7 +36,7 @@ export default function SoundEngineerTable({ data }: Props) {
                         <TableHead className="text-xs uppercase tracking-wide text-gray-500">Engineer</TableHead>
                         <TableHead className="text-right text-xs uppercase tracking-wide text-gray-500">Completed</TableHead>
                         <TableHead className="text-right text-xs uppercase tracking-wide text-gray-500">
-                            In production
+                            Audio pending
                         </TableHead>
                         <TableHead className="text-right text-xs uppercase tracking-wide text-gray-500">
                             Runtime
@@ -46,6 +47,7 @@ export default function SoundEngineerTable({ data }: Props) {
                 <TableBody>
                     {sorted.map(entry => {
                         const share = totalMinutes > 0 ? (entry.minutesProduced / totalMinutes) * 100 : 0;
+                        const pendingAudio = entry.audioPendingVideos ?? entry.activeVideos;
                         return (
                             <TableRow key={entry.engineerId} className="border-gray-100">
                                 <TableCell className="font-medium text-gray-900">{entry.engineerName}</TableCell>
@@ -53,7 +55,7 @@ export default function SoundEngineerTable({ data }: Props) {
                                     {entry.completedVideos}
                                 </TableCell>
                                 <TableCell className="text-right text-sm tabular-nums text-gray-600">
-                                    {entry.activeVideos || <span className="text-gray-300">—</span>}
+                                    {pendingAudio || <span className="text-gray-300">—</span>}
                                 </TableCell>
                                 <TableCell className="text-right text-sm tabular-nums text-gray-900">
                                     {formatMinutes(entry.minutesProduced)}

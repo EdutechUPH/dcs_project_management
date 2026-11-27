@@ -229,3 +229,20 @@ export function yearLabel(project: HasTerm, scope: YearScope): string | null {
 export function shouldScopeToYear(scope: YearScope, explicitTermIds: string[] | null): boolean {
   return scope.active != null && !explicitTermIds;
 }
+
+/**
+ * Standard academic-year calendar window derived from a `YYYY/YYYY` name
+ * (e.g. `'2026/2027'` → `2026-08-01` .. `2027-07-31`).
+ * Used as the default Activity Period date range in Analytics and Reports.
+ */
+export function academicYearDateBounds(
+  yearName: string | null | undefined,
+): { from: string; to: string } | null {
+  if (!yearName) return null;
+  const match = /^(\d{4})\s*\/\s*(\d{4})$/.exec(yearName.trim());
+  if (!match) return null;
+  return {
+    from: `${match[1]}-08-01`,
+    to: `${match[2]}-07-31`,
+  };
+}

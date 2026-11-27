@@ -1,17 +1,21 @@
 // src/app/reports/page.tsx
 //
-// Report builder. Pick the terms and who the report is for; the sheets below are the
-// print target and everything else is marked `print:hidden`.
-//
-// Scoped by TERM rather than by date, deliberately. A term says which term a course is
-// FOR, not when the work happened (AI_README §13), so a monthly report scoped this way
-// can contain the same video twice across two months. That is the accepted trade until
-// per-video delivery dates have accumulated — the date-based version needs data that is
-// only now starting to be recorded.
+// Report builder. Supports two transparent scopes:
+//   - By Activity Period: credits videos delivered or approved inside the selected date window
+//     regardless of parent course term (default for Individual sheets, solving multi-year
+//     carry-over work disappearing from KPI meetings).
+//   - By Course Term: audits every project assigned to the selected academic terms (default
+//     for Team report).
 import { redirect } from 'next/navigation';
+import { format, parseISO } from 'date-fns';
 import { createClient } from '@/lib/supabase/server';
-import { getYearScope } from '@/lib/academic-year';
-import { editorCredit, type MetricProject } from '@/lib/reports/metrics';
+import { academicYearDateBounds, getYearScope } from '@/lib/academic-year';
+import {
+    collectFeedbackComments,
+    editorCredit,
+    filterProjectsByActivityPeriod,
+    type MetricProject,
+} from '@/lib/reports/metrics';
 import MemberReport, { type ReportMember, type TeamTotals } from './MemberReport';
 import TeamReport from './TeamReport';
 import ReportControls from './ReportControls';
@@ -27,57 +31,155 @@ export default async function ReportsPage({
     const supabase = await createClient();
     const resolved = await searchParams;
 
-    // Default to the active year's terms, matching the dashboard and analytics. An empty
-    // param means the reader cleared it — the same absent-versus-empty rule used elsewhere.
+    const selectedMemberId = resolved.member ?? null;
+    const view: 'team' | 'members' =
+        resolved.view === 'members' || selectedMemberId ? 'members' : 'team';
+
+    // Default to Completion Date / Activity Period on BOTH Team and Individual reports so
+    // multi-term carry-over work delivered or approved during the selected period is always
+    // credited fairly. Either view can switch to Course Term in one click.
+    const scope: 'activity' | 'term' = resolved.scope === 'term' ? 'term' : 'activity';
+
     const termParam = resolved.terms;
     const explicitTermIds = termParam !== undefined
         ? termParam.split(',').map(Number).filter(n => !Number.isNaN(n))
         : null;
 
+    const PROJECT_SELECT = `
+        id, course_name, status, due_date, term_id, faculty_id, project_type, project_category, work_scope, requester_name,
+        faculties ( name ), prodi ( name ), lecturers ( name ), terms ( name ),
+        videos ( * ),
+        project_assignments ( profile_id, role ),
+        feedback_submission ( * )
+    `;
+
     const fetchProjectsForTerms = (termIds: number[]) =>
         termIds.length > 0
-            ? supabase
-                .from('projects')
-                .select(`
-                    id, course_name, status, due_date, term_id, faculty_id, project_type, project_category, work_scope, requester_name,
-                    faculties ( name ), prodi ( name ), lecturers ( name ), terms ( name ),
-                    videos ( * ),
-                    project_assignments ( profile_id, role ),
-                    feedback_submission ( * )
-                `)
-                .in('term_id', termIds)
+            ? supabase.from('projects').select(PROJECT_SELECT).in('term_id', termIds)
             : Promise.resolve({ data: [] });
 
     const [
         { data: { user } },
         { data: profiles },
         yearScope,
-        explicitProjectsResult,
+        projectsOrNull,
+        approvalLogsRes,
+        deliverablesRes,
     ] = await Promise.all([
         supabase.auth.getUser(),
         supabase.from('profiles').select('id, full_name, role').order('full_name'),
         getYearScope(supabase),
-        explicitTermIds !== null ? fetchProjectsForTerms(explicitTermIds) : Promise.resolve(null),
+        scope === 'activity'
+            ? supabase.from('projects').select(PROJECT_SELECT)
+            : explicitTermIds !== null
+                ? fetchProjectsForTerms(explicitTermIds)
+                : Promise.resolve(null),
+        scope === 'activity'
+            ? supabase
+                .from('video_feedback_log')
+                .select('video_id, created_at')
+                .eq('status_context', 'Approved')
+            : Promise.resolve({ data: [] as { video_id: number; created_at: string | null }[] }),
+        supabase
+            .from('project_deliverables')
+            .select('id, project_id, title, deliverable_type, assignee_id, status, due_date, delivered_at, completed_at'),
     ]);
 
     if (!user) redirect('/login');
+
+    const deliverablesByProject = new Map<number, NonNullable<MetricProject['project_deliverables']>>();
+    if (!deliverablesRes.error && deliverablesRes.data) {
+        for (const d of deliverablesRes.data) {
+            const list = deliverablesByProject.get(d.project_id) ?? [];
+            list.push(d);
+            deliverablesByProject.set(d.project_id, list);
+        }
+    }
 
     const terms = [...yearScope.terms].sort((a, b) => a.name.localeCompare(b.name));
     const selectedTermIds = explicitTermIds ?? yearScope.activeTermIds;
     const selectedTerms = terms.filter(t => selectedTermIds.includes(t.id));
 
-    const { data: projectRows } = explicitProjectsResult ?? await fetchProjectsForTerms(selectedTermIds);
+    // Resolve Activity Period date window (selected academic year preset OR custom from/to)
+    const selectedYear =
+        yearScope.years.find(y => y.code === resolved.year) ??
+        yearScope.active ??
+        yearScope.years[yearScope.years.length - 1] ??
+        null;
+    const defaultBounds = academicYearDateBounds(selectedYear?.name) ?? {
+        from: `${new Date().getFullYear()}-01-01`,
+        to: `${new Date().getFullYear()}-12-31`,
+    };
+    const activityFrom = resolved.from?.trim() || defaultBounds.from;
+    const activityTo = resolved.to?.trim() || defaultBounds.to;
+    const usingCustomDates = Boolean(resolved.from || resolved.to);
 
-    const projects = (projectRows ?? []) as unknown as MetricProject[];
+    const { data: rawProjectRows } =
+        projectsOrNull ?? (await fetchProjectsForTerms(selectedTermIds));
+    const rawProjects = ((rawProjectRows ?? []) as unknown as MetricProject[]).map(p => ({
+        ...p,
+        project_deliverables: deliverablesByProject.get(p.id) ?? [],
+    }));
+
+    let projects: MetricProject[] = rawProjects;
+    let periodLabel: string | null = null;
+
+    if (scope === 'activity') {
+        const approvedAtByVideo = new Map<number, number>();
+        for (const row of approvalLogsRes.data ?? []) {
+            if (!row.created_at) continue;
+            const ts = parseISO(row.created_at).getTime();
+            const cur = approvedAtByVideo.get(row.video_id);
+            if (cur == null || ts > cur) approvedAtByVideo.set(row.video_id, ts);
+        }
+
+        // Include live in-production videos only when the window covers today
+        const nowMs = Date.now();
+        const fromMs = parseISO(activityFrom).getTime();
+        const toMs = parseISO(activityTo).getTime() + 86_399_999;
+        const includesToday = nowMs >= fromMs && nowMs <= toMs;
+
+        // When viewing an Academic Year preset (not a narrow custom month), include undated
+        // legacy Done videos belonging to that year's terms so nothing in-year disappears.
+        const fallbackTermIds =
+            !usingCustomDates && selectedYear
+                ? yearScope.terms
+                    .filter(t => t.academic_year_id === selectedYear.id)
+                    .map(t => t.id)
+                : [];
+
+        projects = filterProjectsByActivityPeriod(rawProjects, {
+            from: activityFrom,
+            to: activityTo,
+            approvedAtByVideo,
+            includeActiveQueue: includesToday,
+            fallbackTermIds,
+        });
+
+        const fmtLabel = (iso: string) => {
+            try {
+                return format(parseISO(iso), 'dd MMM yyyy');
+            } catch {
+                return iso;
+            }
+        };
+        periodLabel = `Activity period: ${fmtLabel(activityFrom)} – ${fmtLabel(activityTo)}${
+            !usingCustomDates && selectedYear ? ` (${selectedYear.name})` : ''
+        } · includes cross-term work`;
+    }
 
     // Everyone with work in scope, by either route: an editor named on a video, or an
-    // assignment on a project. Somebody who did nothing this term gets no sheet rather
+    // assignment on a project. Somebody who did nothing in scope gets no sheet rather
     // than an empty one.
     const projectRolesByMember = new Map<string, Set<string>>();
     const editorIds = new Set<string>();
+    const deliverableOwnerIds = new Set<string>();
     for (const project of projects) {
         for (const video of project.videos ?? []) {
             if (video.main_editor_id) editorIds.add(video.main_editor_id);
+        }
+        for (const deliv of project.project_deliverables ?? []) {
+            if (deliv.assignee_id) deliverableOwnerIds.add(deliv.assignee_id);
         }
         for (const assignment of project.project_assignments ?? []) {
             const roles = projectRolesByMember.get(assignment.profile_id) ?? new Set<string>();
@@ -86,7 +188,7 @@ export default async function ReportsPage({
         }
     }
 
-    const involvedIds = new Set([...editorIds, ...projectRolesByMember.keys()]);
+    const involvedIds = new Set([...editorIds, ...deliverableOwnerIds, ...projectRolesByMember.keys()]);
 
     const members: ReportMember[] = (profiles ?? [])
         .filter(p => involvedIds.has(p.id))
@@ -97,21 +199,10 @@ export default async function ReportsPage({
             projectRoles: [...(projectRolesByMember.get(p.id) ?? [])],
         }));
 
-    // The team report is what the page opens on: it is the document that describes the
-    // whole year, and the one most often wanted. Individual sheets are a step inward from
-    // it. Picking a person implies that step, so it switches view without a second click.
-    const selectedMemberId = resolved.member ?? null;
-    const view = resolved.view === 'members' || selectedMemberId ? 'members' : 'team';
-
-    // Absent means "everyone with work" rather than "nobody" — printing every sheet at once
-    // is the common case, and picking one person is the exception.
     const shown = selectedMemberId
         ? members.filter(m => m.id === selectedMemberId)
         : members;
 
-    // Team totals are summed over EVERY editor in scope, not just the sheets being shown,
-    // so "share of team output" means the same thing whether one sheet is printed or all
-    // of them.
     const team: TeamTotals = [...editorIds].reduce<TeamTotals>((acc, id) => {
         const credit = editorCredit(projects, id);
         return {
@@ -126,7 +217,17 @@ export default async function ReportsPage({
     });
     const termNames = selectedTerms.map(t => t.name);
 
-    const sheetCount = view === 'team' ? (projects.length > 0 ? 3 : 0) : shown.length;
+    const hasTeamFeedbackComments = collectFeedbackComments(projects).some(
+        e => Boolean(e.improvementAspects || e.overallComments || e.needsImprovement),
+    );
+    const sheetCount =
+        view === 'team'
+            ? projects.length > 0
+                ? hasTeamFeedbackComments
+                    ? 4
+                    : 3
+                : 0
+            : shown.length;
 
     return (
         <FilterStatusProvider>
@@ -135,12 +236,15 @@ export default async function ReportsPage({
 
             <div className="p-8 print:hidden">
                 <div className="mx-auto max-w-5xl">
-                    {/* No back link: this is a sidebar destination now, so navigation belongs
-                        to the sidebar rather than a one-way link to wherever it used to live. */}
                     <h1 className="text-3xl font-bold tracking-tight text-gray-900">Reports</h1>
 
                     <ReportControls
                         view={view}
+                        scope={scope}
+                        years={yearScope.years}
+                        selectedYearCode={selectedYear?.code ?? null}
+                        activityFrom={activityFrom}
+                        activityTo={activityTo}
                         terms={(terms ?? []).map(t => ({
                             id: t.id,
                             name: t.name,
@@ -154,30 +258,31 @@ export default async function ReportsPage({
                 </div>
             </div>
 
-            {/* The sheets are the print target, so the veil has to leave no trace on paper —
-                `StaleContent` forces the blur off under @media print for exactly this. */}
             <StaleContent>
                 <div className="space-y-8 pb-12 print:space-y-0 print:pb-0">
-                    {selectedTermIds.length === 0 ? (
+                    {scope === 'term' && selectedTermIds.length === 0 ? (
                         <Empty>Choose at least one term to build a report.</Empty>
                     ) : view === 'team' ? (
                         projects.length === 0 ? (
                             <Empty>
-                                No projects in{' '}
-                                {termNames.length === 1 ? `term ${termNames[0]}` : 'the selected terms'}.
+                                {scope === 'activity'
+                                    ? 'No video or project activity recorded in this period.'
+                                    : `No projects in ${termNames.length === 1 ? `term ${termNames[0]}` : 'the selected terms'}.`}
                             </Empty>
                         ) : (
                             <TeamReport
                                 projects={projects}
                                 members={members}
                                 termNames={termNames}
+                                periodLabel={periodLabel}
                                 generatedAt={generatedAt}
                             />
                         )
                     ) : shown.length === 0 ? (
                         <Empty>
-                            Nobody has work recorded in{' '}
-                            {termNames.length === 1 ? `term ${termNames[0]}` : 'the selected terms'}.
+                            {scope === 'activity'
+                                ? 'Nobody has work recorded in this activity period.'
+                                : `Nobody has work recorded in ${termNames.length === 1 ? `term ${termNames[0]}` : 'the selected terms'}.`}
                         </Empty>
                     ) : (
                         shown.map(member => (
@@ -186,6 +291,8 @@ export default async function ReportsPage({
                                 member={member}
                                 projects={projects}
                                 termNames={termNames}
+                                scope={scope}
+                                periodLabel={periodLabel}
                                 generatedAt={generatedAt}
                                 team={team}
                             />

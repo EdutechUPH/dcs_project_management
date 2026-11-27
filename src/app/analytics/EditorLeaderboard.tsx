@@ -10,6 +10,8 @@ type LeaderboardEntry = {
     editorId: string;
     editorName: string;
     completedVideos: number;
+    inReviewVideos: number;
+    inReviewMinutes: number;
     activeVideos: number;
     minutesProduced: number;
 };
@@ -48,12 +50,13 @@ export default function EditorLeaderboard({ data }: LeaderboardProps) {
                     <TableRow className="hover:bg-transparent">
                         <TableHead className="w-[44px] text-xs uppercase tracking-wide text-gray-500">#</TableHead>
                         <TableHead className="text-xs uppercase tracking-wide text-gray-500">Editor</TableHead>
-                        <TableHead className="text-right text-xs uppercase tracking-wide text-gray-500">Completed</TableHead>
+                        <TableHead className="text-right text-xs uppercase tracking-wide text-gray-500">Approved</TableHead>
+                        <TableHead className="text-right text-xs uppercase tracking-wide text-gray-500">In review</TableHead>
                         <TableHead className="text-right text-xs uppercase tracking-wide text-gray-500">
-                            In production
+                            In editing
                         </TableHead>
                         <TableHead className="text-right text-xs uppercase tracking-wide text-gray-500">
-                            Runtime
+                            Approved runtime
                         </TableHead>
                         <TableHead className="w-[132px] text-xs uppercase tracking-wide text-gray-500">Share</TableHead>
                     </TableRow>
@@ -63,6 +66,7 @@ export default function EditorLeaderboard({ data }: LeaderboardProps) {
                         const share = totalMinutes > 0 ? (entry.minutesProduced / totalMinutes) * 100 : 0;
                         const avgLength =
                             entry.completedVideos > 0 ? entry.minutesProduced / entry.completedVideos : 0;
+                        const teamEditingCount = Math.max(0, entry.activeVideos - entry.inReviewVideos);
                         return (
                             <TableRow key={entry.editorId} className="border-gray-100">
                                 <TableCell className="text-sm font-medium tabular-nums text-gray-400">
@@ -79,8 +83,22 @@ export default function EditorLeaderboard({ data }: LeaderboardProps) {
                                 <TableCell className="text-right text-sm font-semibold tabular-nums text-gray-900">
                                     {entry.completedVideos}
                                 </TableCell>
+                                <TableCell className="text-right text-sm tabular-nums">
+                                    {entry.inReviewVideos > 0 ? (
+                                        <div>
+                                            <span className="font-medium text-blue-700">{entry.inReviewVideos}</span>
+                                            {entry.inReviewMinutes > 0 && (
+                                                <span className="block text-[11px] text-blue-600/80">
+                                                    {formatMinutes(entry.inReviewMinutes)}
+                                                </span>
+                                            )}
+                                        </div>
+                                    ) : (
+                                        <span className="text-gray-300">—</span>
+                                    )}
+                                </TableCell>
                                 <TableCell className="text-right text-sm tabular-nums text-gray-600">
-                                    {entry.activeVideos || <span className="text-gray-300">—</span>}
+                                    {teamEditingCount || <span className="text-gray-300">—</span>}
                                 </TableCell>
                                 <TableCell className="text-right text-sm tabular-nums text-gray-900">
                                     {formatMinutes(entry.minutesProduced)}

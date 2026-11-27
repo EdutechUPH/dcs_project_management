@@ -37,6 +37,22 @@ export function Sidebar({ mobile = false }: { mobile?: boolean }) {
         router.refresh()
     }
 
+    const isPersonalHomeRole =
+        role === 'Digital Content Specialist' || role === 'Instructional Designer';
+
+    // Put My Projects first for DCS & IDs (their personal home), with All Projects right below.
+    const orderedNavItems = useMemo(() => {
+        if (!isPersonalHomeRole) return NAV_ITEMS;
+        const myProj = NAV_ITEMS.find(i => i.href === '/my-projects');
+        const dash = NAV_ITEMS.find(i => i.href === '/');
+        const rest = NAV_ITEMS.filter(i => i.href !== '/my-projects' && i.href !== '/');
+        return [
+            ...(myProj ? [{ ...myProj, title: 'My Projects' }] : []),
+            ...(dash ? [{ ...dash, title: 'All Projects', href: '/?all=1' }] : []),
+            ...rest,
+        ];
+    }, [isPersonalHomeRole]);
+
     return (
         <div className={cn(
             // `print:hidden` because /reports prints the page it is on: without this the
@@ -45,7 +61,7 @@ export function Sidebar({ mobile = false }: { mobile?: boolean }) {
             mobile ? "w-full border-none" : "hidden md:flex"
         )}>
             <div className="p-6">
-                <Link href="/">
+                <Link href={isPersonalHomeRole ? "/my-projects" : "/"}>
                     <h1 className="text-xl font-bold tracking-wider hover:text-gray-300 transition-colors">DCS TRACKER</h1>
                 </Link>
                 {userName ? (
@@ -62,12 +78,10 @@ export function Sidebar({ mobile = false }: { mobile?: boolean }) {
             </div>
 
             <nav className="flex-1 px-4 space-y-2 mt-4">
-                {NAV_ITEMS.map((item) => {
+                {orderedNavItems.map((item) => {
                     const Icon = item.icon
-                    const isActive = pathname === item.href
-
-                    // Hide Admin tab entirely if Pending (though middleware blocks it too)
-                    // Actually, everyone approved can see Admin now.
+                    const baseHref = item.href.split('?')[0]
+                    const isActive = pathname === baseHref
 
                     return (
                         <Link

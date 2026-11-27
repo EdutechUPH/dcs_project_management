@@ -81,6 +81,7 @@ export function Masthead({
     chip,
     chipClass,
     terms,
+    periodLabel,
     generatedAt,
 }: {
     kicker: string;
@@ -88,6 +89,8 @@ export function Masthead({
     chip?: string;
     chipClass?: string;
     terms: string[];
+    /** Overrides the default "Terms ..." line when scoped by Activity Period. */
+    periodLabel?: string | null;
     generatedAt: string;
 }) {
     return (
@@ -114,7 +117,7 @@ export function Masthead({
 
             <div className="mt-2.5 flex items-baseline justify-between gap-6 border-b-2 border-gray-900 pb-2.5 text-[8.5pt] text-gray-500">
                 <p>
-                    {terms.length === 1 ? 'Term' : 'Terms'} {terms.join(' · ')}
+                    {periodLabel ?? `${terms.length === 1 ? 'Term' : 'Terms'} ${terms.join(' · ')}`}
                 </p>
                 {/* The date belongs in the masthead where a reader looks for it, rather than
                     in small print at the foot of the last page. */}
@@ -201,8 +204,11 @@ export function Footer({ children }: { children: React.ReactNode }) {
  */
 export function ProjectBars({
     rows,
+    showTermTag = false,
 }: {
     rows: { project: MetricProject; completed: number; inProduction: number; total: number }[];
+    /** When true (Activity Period mode), shows each project's original term so multi-year carry-over work is transparent. */
+    showTermTag?: boolean;
 }) {
     const max = Math.max(...rows.map(r => r.total), 1);
     const anyParked = rows.some(r => r.total - r.completed - r.inProduction > 0);
@@ -216,7 +222,12 @@ export function ProjectBars({
                             {project.course_name}
                         </p>
                         <p className="truncate text-[7.5pt] leading-snug text-gray-500">
-                            {project.faculties?.name ?? '—'}
+                            {project.faculties?.name ?? project.requester_name ?? '—'}
+                            {showTermTag && project.terms?.name && (
+                                <span className="ml-1.5 rounded border border-gray-200 bg-gray-50 px-1 py-0.25 text-[6.5pt] font-semibold text-gray-600">
+                                    Term {project.terms.name}
+                                </span>
+                            )}
                         </p>
                     </div>
                     <div className="flex items-center gap-2.5">

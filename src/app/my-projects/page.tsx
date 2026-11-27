@@ -9,19 +9,23 @@ import {
   inActiveYear,
   outOfYearTerm,
 } from '@/lib/academic-year';
-import { daysUntil, deadlineFor } from '@/lib/dates';
+import { projectDeadlineState } from '@/lib/dates';
 import {
   isProjectCompleted,
   isProjectOngoing,
   isProjectParked,
   type MetricProject,
 } from '@/lib/reports/metrics';
+import { isVideoAi } from '@/lib/project-categories';
 import { roleTheme } from '@/lib/roles';
 import { type Project } from '@/lib/types';
 import { BRAND_BUTTON_CLASS, TYPE } from '@/components/projects/FormPrimitives';
 import { cn } from '@/lib/utils';
 import MyProjectsWorkspace, {
+  type AttentionAudioItem,
   type AttentionDeadlineItem,
+  type AttentionIdActionItem,
+  type AttentionMissingInfoItem,
   type AttentionRevisionItem,
   type ViewAsOption,
 } from './MyProjectsWorkspace';
@@ -92,13 +96,14 @@ export default async function MyProjectsPage({
         }))
     : [];
 
-  // Fetch projects via BOTH `project_assignments` AND per-video `videos.main_editor_id` overrides (§3 / §8)
-  const [assignmentsRes, editedVideosRes] = await Promise.all([
+  // Fetch projects via project_assignments, per-video main_editor_id, AND project_deliverables assignee
+  const [assignmentsRes, editedVideosRes, assignedDeliverablesRes] = await Promise.all([
     supabase
       .from('project_assignments')
       .select('project_id, role')
       .eq('profile_id', targetId),
     supabase.from('videos').select('project_id').eq('main_editor_id', targetId),
+    supabase.from('project_deliverables').select('project_id').eq('assignee_id', targetId),
   ]);
 
   if (assignmentsRes.error || editedVideosRes.error) {
@@ -131,26 +136,51 @@ export default async function MyProjectsPage({
       }
     }
   }
+  if (!assignedDeliverablesRes.error && assignedDeliverablesRes.data) {
+    for (const d of assignedDeliverablesRes.data) {
+      if (typeof d.project_id === 'number') {
+        projectIdSet.add(d.project_id);
+        if (!rolesByProjectId[d.project_id] || rolesByProjectId[d.project_id].length === 0) {
+          rolesByProjectId[d.project_id] = ['Deliverable Owner'];
+        }
+      }
+    }
+  }
 
   const projectIds = [...projectIdSet];
 
-  const projectsRes =
+  const [projectsRes, projectDeliverablesRes] =
     projectIds.length > 0
-      ? await supabase
-          .from('projects')
-          .select(`
-            *, created_at, due_date,
-            lecturers(name),
-            faculties(name),
-            prodi(name),
-            terms(name),
-            videos(*, profiles(full_name)),
-            project_assignments(*, profiles(full_name)),
-            feedback_submission(submitted_at)
-          `)
-          .in('id', projectIds)
-          .order('due_date', { ascending: true })
-      : { data: [], error: null };
+      ? await Promise.all([
+          supabase
+            .from('projects')
+            .select(`
+              *, created_at, due_date,
+              lecturers(name),
+              faculties(name),
+              prodi(name),
+              terms(name),
+              videos(*, profiles(full_name)),
+              project_assignments(*, profiles(full_name)),
+              feedback_submission(submitted_at)
+            `)
+            .in('id', projectIds)
+            .order('due_date', { ascending: true }),
+          supabase
+            .from('project_deliverables')
+            .select('*')
+            .in('project_id', projectIds),
+        ])
+      : [{ data: [], error: null }, { data: [], error: null }];
+
+  const deliverablesByProject = new Map<number, Project['project_deliverables']>();
+  if (!projectDeliverablesRes.error && projectDeliverablesRes.data) {
+    for (const d of projectDeliverablesRes.data as NonNullable<Project['project_deliverables']>) {
+      const list = deliverablesByProject.get(d.project_id) ?? [];
+      list.push(d);
+      deliverablesByProject.set(d.project_id, list);
+    }
+  }
 
   if (projectsRes.error) {
     console.error('My Projects fetch error:', projectsRes.error);
@@ -197,6 +227,7 @@ export default async function MyProjectsPage({
     })
     .map(p => ({
       ...p,
+      project_deliverables: deliverablesByProject.get(p.id) ?? [],
       outOfYearTerm: usingDefaultScope ? outOfYearTerm(p, yearScope) : null,
     }));
 
@@ -217,48 +248,137 @@ export default async function MyProjectsPage({
 
   let myDirectActiveVideos = 0;
   let allOngoingVideosLeft = 0;
+  let myAudioPendingTotal = 0;
   const revisionItems: AttentionRevisionItem[] = [];
   const urgentDeadlines: AttentionDeadlineItem[] = [];
+  const audioQueueItems: AttentionAudioItem[] = [];
+  const missingInfoItems: AttentionMissingInfoItem[] = [];
+  const idActionItems: AttentionIdActionItem[] = [];
 
   for (const proj of ongoingProjects) {
     const videos = proj.videos ?? [];
     const remaining = videos.filter(v => v.status !== 'Done');
     allOngoingVideosLeft += remaining.length;
 
-    const myRemaining = remaining.filter(v => v.main_editor_id === targetId);
+    const myOwnedVideos = videos.filter(v => v.main_editor_id === targetId);
+    const myRemaining = remaining.filter(
+      v => v.main_editor_id === targetId && v.status !== 'Review',
+    );
     myDirectActiveVideos += myRemaining.length;
+    const hasSubsetMine = myOwnedVideos.length > 0 && myOwnedVideos.length < videos.length;
+    const projRoles = rolesByProjectId[proj.id] ?? [];
+    const isSoundEngineerOnlyOnProject =
+      projRoles.length > 0 &&
+      projRoles.every(r => r === 'Sound Engineer') &&
+      myOwnedVideos.length === 0;
+    const isIdOrAssistant =
+      projRoles.includes('Instructional Designer') ||
+      projRoles.includes('Assistant Editor') ||
+      projRoles.includes('Assistant Videographer');
 
-    for (const v of videos) {
-      if (v.status === 'Video Editing' && v.revision_notes) {
-        revisionItems.push({
+    // Sound Engineer parallel audio queue (excludes AI videos)
+    if (projRoles.includes('Sound Engineer') && videos.length > 0) {
+      const pendingAudio = videos.filter(
+        v =>
+          !isVideoAi(v, proj.work_scope) &&
+          !v.audio_done &&
+          v.status !== 'Review' &&
+          v.status !== 'Done',
+      );
+      if (pendingAudio.length > 0) {
+        myAudioPendingTotal += pendingAudio.length;
+        audioQueueItems.push({
           projectId: proj.id,
           courseName: proj.course_name,
-          videoId: v.id,
-          videoTitle: v.title,
-          notes: v.revision_notes,
-          isDirectEditor: v.main_editor_id === targetId,
+          pendingAudioCount: pendingAudio.length,
+          totalVideos: videos.length,
         });
       }
     }
 
-    // Tightest deadline across unfinished videos or project due_date (§11)
-    let effectiveDue: string | null = proj.due_date;
-    let minDays: number | null = daysUntil(proj.due_date);
-    for (const v of remaining) {
-      const dl = deadlineFor(v, proj);
-      const d = daysUntil(dl);
-      if (d != null && (minDays == null || d < minDays)) {
-        minDays = d;
-        effectiveDue = dl;
+    // Instructional Designer review / closeout follow-up
+    if (projRoles.includes('Instructional Designer') && videos.length > 0) {
+      const reviewCount = videos.filter(v => v.status === 'Review').length;
+      const allDone = remaining.length === 0;
+      if (allDone || reviewCount > 0) {
+        idActionItems.push({
+          projectId: proj.id,
+          courseName: proj.course_name,
+          reviewCount,
+          allDone,
+          totalVideos: videos.length,
+        });
       }
     }
-    if (effectiveDue && minDays != null && minDays <= 7) {
+
+    for (const v of videos) {
+      if (v.status === 'Video Editing' && v.revision_notes) {
+        // Sound Engineers only see revisions explicitly flagged for audio rework (`audio_done = false`).
+        // Multi-editor DCS staff only see revisions on their own videos (unless they are also ID/Assistant).
+        const relevantForMember = isSoundEngineerOnlyOnProject
+          ? !isVideoAi(v, proj.work_scope) && !v.audio_done
+          : hasSubsetMine && !isIdOrAssistant
+            ? v.main_editor_id === targetId
+            : true;
+
+        if (relevantForMember) {
+          revisionItems.push({
+            projectId: proj.id,
+            courseName: proj.course_name,
+            videoId: v.id,
+            videoTitle: v.title,
+            notes: v.revision_notes,
+            isDirectEditor: v.main_editor_id === targetId,
+            isAudioRework: isSoundEngineerOnlyOnProject,
+          });
+        }
+      }
+
+      // Missing link or duration on THIS editor's videos already in Review/Done
+      if (
+        v.main_editor_id === targetId &&
+        (v.status === 'Review' || v.status === 'Done')
+      ) {
+        const missingLink = !v.video_link?.trim();
+        const missingDuration =
+          (v.duration_minutes ?? 0) <= 0 && (v.duration_seconds ?? 0) <= 0;
+        if (missingLink || missingDuration) {
+          missingInfoItems.push({
+            projectId: proj.id,
+            courseName: proj.course_name,
+            videoId: v.id,
+            videoTitle: v.title,
+            missingLink,
+            missingDuration,
+          });
+        }
+      }
+    }
+
+    // Team-owed deadline scoped to THIS member:
+    // - For Sound-Engineer-only projects, evaluate ONLY videos whose audio is not yet done.
+    // - For editors, evaluate their own videos (ignoring Review & already-done videos).
+    const dl = isSoundEngineerOnlyOnProject
+      ? projectDeadlineState({
+          ...proj,
+          videos: videos.map(v =>
+            v.audio_done || isVideoAi(v, proj.work_scope) ? { ...v, status: 'Done' } : v,
+          ),
+        })
+      : projectDeadlineState(proj, { forMemberId: targetId });
+    if (
+      (dl.kind === 'team_overdue' || dl.kind === 'team_upcoming') &&
+      dl.effectiveDueDate &&
+      dl.daysLeft != null &&
+      dl.daysLeft <= 7
+    ) {
       urgentDeadlines.push({
         projectId: proj.id,
         courseName: proj.course_name,
-        dueDate: effectiveDue,
-        daysLeft: minDays,
-        remainingVideos: remaining.length,
+        dueDate: dl.effectiveDueDate,
+        daysLeft: dl.daysLeft,
+        remainingVideos: dl.teamOwedCount,
+        hasSubsetMine,
       });
     }
   }
@@ -266,6 +386,8 @@ export default async function MyProjectsPage({
   // Prioritize revisions on videos directly edited by this person first
   revisionItems.sort((a, b) => Number(b.isDirectEditor) - Number(a.isDirectEditor));
   urgentDeadlines.sort((a, b) => a.daysLeft - b.daysLeft);
+  audioQueueItems.sort((a, b) => b.pendingAudioCount - a.pendingAudioCount);
+  idActionItems.sort((a, b) => Number(b.allDone) - Number(a.allDone) || b.reviewCount - a.reviewCount);
 
   const overdueCount = urgentDeadlines.filter(d => d.daysLeft < 0).length;
   const completedVideosCount = completedProjects.reduce(
@@ -361,13 +483,15 @@ export default async function MyProjectsPage({
               {viewingOther ? 'Member Report' : 'My Report'}
             </Link>
 
-            <Link
-              href="/projects/new"
-              className={cn(BRAND_BUTTON_CLASS, 'px-4 py-2 text-sm')}
-            >
-              <Plus className="h-4 w-4" />
-              New Project
-            </Link>
+            {currentProfile.role !== 'Digital Content Specialist' && (
+              <Link
+                href="/projects/new"
+                className={cn(BRAND_BUTTON_CLASS, 'px-4 py-2 text-sm')}
+              >
+                <Plus className="h-4 w-4" />
+                New Project
+              </Link>
+            )}
           </div>
         </header>
 
@@ -395,15 +519,25 @@ export default async function MyProjectsPage({
 
             <div className="px-5 py-4 sm:border-l sm:border-slate-200/80 lg:border-l-0">
               <p className={TYPE.metaLabel}>
-                {myDirectActiveVideos > 0 ? 'My Videos Editing' : 'Active Videos Left'}
+                {myDirectActiveVideos > 0
+                  ? 'My Videos to Edit'
+                  : myAudioPendingTotal > 0
+                    ? 'Audio Pending'
+                    : 'Active Videos Left'}
               </p>
               <p className="mt-1 text-xl font-bold tabular-nums text-slate-900">
-                {myDirectActiveVideos > 0 ? myDirectActiveVideos : allOngoingVideosLeft}
+                {myDirectActiveVideos > 0
+                  ? myDirectActiveVideos
+                  : myAudioPendingTotal > 0
+                    ? myAudioPendingTotal
+                    : allOngoingVideosLeft}
               </p>
               <p className="mt-0.5 text-xs text-slate-500">
                 {myDirectActiveVideos > 0
                   ? `${allOngoingVideosLeft} total unfinished across assigned projects`
-                  : 'Unfinished videos across assigned projects'}
+                  : myAudioPendingTotal > 0
+                    ? `Across ${audioQueueItems.length} ${audioQueueItems.length === 1 ? 'project' : 'projects'} waiting on audio`
+                    : 'Unfinished videos across assigned projects'}
               </p>
             </div>
 
@@ -454,6 +588,9 @@ export default async function MyProjectsPage({
           rolesByProjectId={rolesByProjectId}
           revisionItems={revisionItems}
           urgentDeadlines={urgentDeadlines}
+          audioQueueItems={audioQueueItems}
+          missingInfoItems={missingInfoItems}
+          idActionItems={idActionItems}
         />
       </div>
     </div>

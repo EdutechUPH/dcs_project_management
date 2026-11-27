@@ -6,11 +6,12 @@ import { FilterStatusProvider, StaleBanner, StaleContent } from "@/components/in
 import PortfolioBreakdown from "./PortfolioBreakdown";
 import PipelineFunnel, { type PipelineStage } from "./PipelineFunnel";
 import DeadlineRisk, { type AtRiskProject, type RiskBucket } from "./DeadlineRisk";
-import StackedWorkloadChart from "./StackedWorkloadChart";
+import StackedWorkloadChart, { type EditorRuntimeRow } from "./StackedWorkloadChart";
 import KeyMetrics from "./KeyMetrics";
 import VideoCompletionTrend from "./VideoCompletionTrend";
 import EditorLeaderboard from "./EditorLeaderboard";
 import FeedbackCategoryChart from "./FeedbackCategoryChart";
+import FeedbackCommentsList from "./FeedbackCommentsList";
 import SatisfactionTrend from "./SatisfactionTrend";
 import SoundEngineerTable from "./SoundEngineerTable";
 import OnTimeDeliveryTable, { type OnTimeEntry } from "./OnTimeDeliveryTable";
@@ -18,24 +19,30 @@ import RevisionStats from "./RevisionStats";
 import { ChartCard, SectionHeading, StatTile, EmptyState } from "./ui";
 import { PIPELINE_STAGES, SERIES, formatMinutes } from "./chart-theme";
 import { type AnalyticsData, type KeyMetricsData } from "@/lib/types";
-import { getYearScope } from "@/lib/academic-year";
+import { academicYearDateBounds, getYearScope } from "@/lib/academic-year";
 import {
   CATEGORY_FILTER_OPTIONS,
   getCategoryConfig,
   isTranslationOnlyProject,
+  isVideoAi,
   normalizeCategory,
 } from "@/lib/project-categories";
 import {
+  collectFeedbackComments,
+  firstFeedback,
   isProjectParked,
   isVideoInProduction,
   projectsByCategory,
   punctuality,
   runtimeMinutes,
+  videoCompletedTimestamp,
+  videoInActivityWindow,
+  type FeedbackRow,
   type MetricProject,
 } from "@/lib/reports/metrics";
 import { memberOptions } from "@/lib/roles";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { differenceInCalendarDays, format, parseISO, startOfDay, startOfWeek } from 'date-fns';
+import { differenceInCalendarDays, endOfDay, format, parseISO, startOfDay, startOfWeek } from 'date-fns';
 import { Filter, Gauge, MessageSquareQuote, Scale, Users } from "lucide-react";
 
 // Minimal shapes used by this page
@@ -49,6 +56,10 @@ type FeedbackSub = {
   rating_communication?: number | null;
   rating_quality?: number | null;
   rating_timeliness?: number | null;
+  rating_recommendation?: number | null;
+  needs_improvement?: boolean | null;
+  improvement_aspects?: string | null;
+  overall_experience_comments?: string | null;
   created_at?: string | null;
 };
 
@@ -71,7 +82,7 @@ type ProjectJoin = {
   prodi?: Named | null;
   lecturers?: Named | null;
   terms?: Named | null;
-  feedback_submission?: FeedbackSub | null;
+  feedback_submission?: FeedbackSub | FeedbackSub[] | null;
   project_assignments?: { profile_id: string; role: string; profiles?: { id: string; full_name: string | null; role?: string | null } | null }[];
 };
 
@@ -87,6 +98,12 @@ type VideoRow = {
   due_date?: string | null;
   /** First hand-off to the lecturer, stamped by DB trigger. NULL before tracking existed. */
   delivered_at?: string | null;
+  /** Completion stamp written by DB trigger when status transitions to 'Done'. */
+  completed_at?: string | null;
+  /** Parallel audio editing flag toggled by Sound Engineer. */
+  audio_done?: boolean | null;
+  /** True when video is AI-produced (separately coloured in Analytics, excluded from Sound Engineer queue). */
+  is_ai_video?: boolean | null;
   projects?: ProjectJoin | null;
   profiles?: ProfileNamed | null;
 };
@@ -120,6 +137,11 @@ export default async function AnalyticsPage(props: {
   };
 
   // --- Filters ---
+  // Default to completion-date ('activity') scope so multi-term carry-over work delivered or
+  // approved in the active academic year is credited to the period it was actually completed.
+  // Users can still switch to 'term' (By course term) in one click.
+  const scope: "term" | "activity" = searchParams.scope === "term" ? "term" : "activity";
+  const periodAll = searchParams.period === "all";
   const from = (searchParams.from as string) || null;
   const to = (searchParams.to as string) || null;
   const groupBy = (searchParams.groupBy as string) || "faculty";
@@ -159,20 +181,35 @@ export default async function AnalyticsPage(props: {
   ]);
   const defaultTermIds = yearScope.activeTermIds.map(String);
 
-  // Absent means "not chosen yet" → default to the active year. Present-but-empty means
-  // the user cleared it → every year. toArray() collapses both to null, so the raw param
-  // is tested first.
+  // Absent means "not chosen yet" → default to the active year in Course Term mode.
+  // In Activity Period mode, Terms are NOT auto-defaulted so cross-term carry-over work
+  // delivered/approved during the window is included.
   const termsParam = searchParams.terms;
-  const termIds = termsParam === undefined && defaultTermIds.length > 0
-    ? defaultTermIds
-    : toArray(termsParam);
-  const usingYearDefault = termsParam === undefined && defaultTermIds.length > 0;
+  const termIds =
+    scope === "activity"
+      ? toArray(termsParam)
+      : termsParam === undefined && defaultTermIds.length > 0
+        ? defaultTermIds
+        : toArray(termsParam);
+  const usingYearDefault = scope === "term" && termsParam === undefined && defaultTermIds.length > 0;
+  const defaultActivityRange = academicYearDateBounds(yearScope.active?.name);
+  const usingActivityYearDefault = scope === "activity" && !periodAll && !from && !to && defaultActivityRange != null;
+  const effectiveActivityFrom =
+    scope === "activity"
+      ? periodAll
+        ? null
+        : (from ?? defaultActivityRange?.from ?? null)
+      : null;
+  const effectiveActivityTo =
+    scope === "activity"
+      ? periodAll
+        ? null
+        : (to ?? defaultActivityRange?.to ?? null)
+      : null;
 
-  // --- Main Query (videos) + parallel Project-level category query (so 0-video work like
-  // Graphic Design and Live Streaming is visible alongside video KPIs) ---
-  let query = supabase
-    .from("videos")
-    .select(
+  // --- Main Query (videos) + parallel Project-level category query ---
+  const buildVideoQuery = (includeOptionalCols: boolean) => {
+    let q = supabase.from("videos").select(
       `
       id,
       status,
@@ -182,6 +219,7 @@ export default async function AnalyticsPage(props: {
       main_editor_id,
       due_date,
       delivered_at,
+      ${includeOptionalCols ? "completed_at, audio_done, is_ai_video," : ""}
       projects!inner (
         id,
         created_at,
@@ -206,127 +244,178 @@ export default async function AnalyticsPage(props: {
             rating_communication,
             rating_quality,
             rating_timeliness,
+            rating_recommendation,
+            needs_improvement,
+            improvement_aspects,
+            overall_experience_comments,
             submitted_at,
             created_at
         ),
         project_assignments ( profile_id, role, profiles ( id, full_name, role ) )
       ),
       profiles ( id, full_name, role )
-    `
+    `,
     );
+    if (scope === "term" && from) q = q.gte("projects.created_at", from);
+    if (scope === "term" && to) q = q.lte("projects.created_at", to);
+    if (facultyIds) q = q.in("projects.faculty_id", facultyIds);
+    if (prodiIds) q = q.in("projects.prodi_id", prodiIds);
+    if (lecturerIds) q = q.in("projects.lecturer_id", lecturerIds);
+    if (termIds) q = q.in("projects.term_id", termIds);
+    if (categories) q = q.in("projects.project_category", categories);
+    if (editorIds) q = q.in("main_editor_id", editorIds);
+    return q;
+  };
 
   let projectsQuery = supabase
     .from("projects")
-    .select("id, status, project_category, work_scope, feedback_submission(submitted_at), videos(status)");
+    .select(`
+      id,
+      course_name,
+      status,
+      project_category,
+      work_scope,
+      requester_name,
+      faculties ( id, name, short_name ),
+      lecturers ( id, name ),
+      terms ( id, name ),
+      feedback_submission (
+        rating_final_product,
+        rating_pre_production,
+        rating_communication,
+        rating_quality,
+        rating_timeliness,
+        rating_recommendation,
+        needs_improvement,
+        improvement_aspects,
+        overall_experience_comments,
+        submitted_at,
+        created_at
+      ),
+      videos ( status )
+    `);
 
-  if (from) {
-    query = query.gte("projects.created_at", from);
-    projectsQuery = projectsQuery.gte("created_at", from);
-  }
-  if (to) {
-    query = query.lte("projects.created_at", to);
-    projectsQuery = projectsQuery.lte("created_at", to);
-  }
-  if (facultyIds) {
-    query = query.in("projects.faculty_id", facultyIds);
-    projectsQuery = projectsQuery.in("faculty_id", facultyIds);
-  }
-  if (prodiIds) {
-    query = query.in("projects.prodi_id", prodiIds);
-    projectsQuery = projectsQuery.in("prodi_id", prodiIds);
-  }
-  if (lecturerIds) {
-    query = query.in("projects.lecturer_id", lecturerIds);
-    projectsQuery = projectsQuery.in("lecturer_id", lecturerIds);
-  }
-  if (termIds) {
-    query = query.in("projects.term_id", termIds);
-    projectsQuery = projectsQuery.in("term_id", termIds);
-  }
-  if (categories) {
-    query = query.in("projects.project_category", categories);
-    projectsQuery = projectsQuery.in("project_category", categories);
-  }
-  if (editorIds) query = query.in("main_editor_id", editorIds);
+  if (scope === "term" && from) projectsQuery = projectsQuery.gte("created_at", from);
+  if (scope === "term" && to) projectsQuery = projectsQuery.lte("created_at", to);
+  if (facultyIds) projectsQuery = projectsQuery.in("faculty_id", facultyIds);
+  if (prodiIds) projectsQuery = projectsQuery.in("prodi_id", prodiIds);
+  if (lecturerIds) projectsQuery = projectsQuery.in("lecturer_id", lecturerIds);
+  if (termIds) projectsQuery = projectsQuery.in("term_id", termIds);
+  if (categories) projectsQuery = projectsQuery.in("project_category", categories);
 
-  const [queryRes, projectsRes] = await Promise.all([query, projectsQuery]);
+  const [initialQueryRes, projectsRes] = await Promise.all([buildVideoQuery(true), projectsQuery]);
+  const queryRes = initialQueryRes.error?.code === "42703"
+    ? await buildVideoQuery(false)
+    : initialQueryRes;
   if (queryRes.error) {
     console.error("Error fetching data:", queryRes.error);
     return <p>Error loading data.</p>;
   }
 
-  const videos: VideoRow[] = (queryRes.data ?? []) as unknown as VideoRow[];
-  const scopedProjects = (projectsRes.data ?? []) as unknown as MetricProject[];
-  const categoryBreakdown = projectsByCategory(scopedProjects);
+  const rawVideos: VideoRow[] = (queryRes.data ?? []) as unknown as VideoRow[];
 
-  // --- Team Tab Data ---
-  // Use all videos that have a main_editor assigned — main_editor_id is set manually
-  // so no role filtering is needed; unassigned videos are skipped downstream.
-  const teamVideos = videos.filter(v => v.main_editor_id != null);
+  // Fetch approval logs before Activity Period filtering so videos without `completed_at`
+  // still match their recorded lecturer approval date.
+  const rawVideoIds = rawVideos.map(v => v.id).filter((id): id is number => id != null);
+  const revisionLogsResult = rawVideoIds.length > 0
+    ? await supabase
+        .from("video_feedback_log")
+        .select("video_id, status_context, created_at")
+        .in("video_id", rawVideoIds)
+    : { data: [] as { video_id: number; status_context: string | null; created_at: string | null }[] };
+  const allRevisionLogs = revisionLogsResult.data ?? [];
 
-  const completedVideos = videos.filter((v) => v.status === "Done");
-
-  // --- Batch 3: Feedback/revision logs + deadline renegotiations in parallel ---
-  const videoIds = videos.map(v => v.id).filter((id): id is number => id != null);
-  const projectIdsInScope = Array.from(
-    new Set(videos.map(v => v.projects?.id).filter((id): id is number => id != null))
-  );
-  const [revisionLogsResult, deadlineChangesResult] = await Promise.all([
-    videoIds.length > 0
-      ? supabase.from("video_feedback_log").select("video_id, status_context, created_at").in("video_id", videoIds)
-      : Promise.resolve({ data: [] as { video_id: number; status_context: string | null; created_at: string | null }[] }),
-    projectIdsInScope.length > 0
-      ? supabase.from("due_date_changes").select("id", { count: "exact", head: true }).in("project_id", projectIdsInScope)
-      : Promise.resolve({ count: 0 }),
-  ]);
-  const revisionLogs = revisionLogsResult.data ?? [];
-  // The table may not exist yet (migration not run) — treat that as "nothing recorded".
-  const deadlineChanges = deadlineChangesResult.count ?? 0;
-
-  // Latest approval per video. This is the only real per-video completion timestamp the schema has —
-  // written both when the team marks a video Done and when the lecturer approves it. Used for the
-  // completion trend below. See AI_README §11.
   const approvedAtByVideo = new Map<number, number>();
-  revisionLogs.forEach(log => {
+  allRevisionLogs.forEach(log => {
     if (log.status_context !== 'Approved' || !log.created_at) return;
     const ts = parseISO(log.created_at).getTime();
     const current = approvedAtByVideo.get(log.video_id);
     if (current == null || ts > current) approvedAtByVideo.set(log.video_id, ts);
   });
 
+  // In Activity Period mode, narrow videos to those delivered/approved inside the window
+  // (plus active queue when the window covers today, plus undated in-year fallback when
+  // using the active-year default range).
+  const videos: VideoRow[] = (() => {
+    if (scope !== "activity") return rawVideos;
+    if (!effectiveActivityFrom && !effectiveActivityTo) return rawVideos;
+    const fromMs = effectiveActivityFrom ? parseISO(effectiveActivityFrom).getTime() : null;
+    const toMs = effectiveActivityTo ? endOfDay(parseISO(effectiveActivityTo)).getTime() : null;
+    const nowMs = Date.now();
+    const includesToday =
+      (fromMs == null || nowMs >= fromMs) && (toMs == null || nowMs <= toMs);
+    const activeTermSet = new Set(yearScope.activeTermIds);
+    // Match undated Done videos to the selected academic year when the window matches a year preset.
+    const matchedYear = yearScope.years.find(y => {
+      const b = academicYearDateBounds(y.name);
+      return b && b.from === effectiveActivityFrom && b.to === effectiveActivityTo;
+    });
+    const fallbackTermSet = matchedYear
+      ? new Set(
+          yearScope.terms
+            .filter(t => t.academic_year_id === matchedYear.id)
+            .map(t => t.id),
+        )
+      : usingActivityYearDefault
+        ? activeTermSet
+        : new Set<number>();
+
+    return rawVideos.filter(v => {
+      if (!v.projects) return false;
+      const projTermNum = v.projects.term_id != null ? Number(v.projects.term_id) : null;
+      return videoInActivityWindow(v, v.projects as unknown as MetricProject, {
+        fromMs,
+        toMs,
+        approvedAtByVideo,
+        includeActiveQueue: includesToday,
+        fallbackInWindowTerm: projTermNum != null && fallbackTermSet.has(projTermNum),
+      });
+    });
+  })();
+
+  const scopedVideoIdSet = new Set(videos.map(v => v.id).filter((id): id is number => id != null));
+  const revisionLogs = scope === "activity"
+    ? allRevisionLogs.filter(l => scopedVideoIdSet.has(l.video_id))
+    : allRevisionLogs;
+
+  const projectIdsInScope = Array.from(
+    new Set(videos.map(v => v.projects?.id).filter((id): id is number => id != null))
+  );
+
+  const deadlineChangesResult = projectIdsInScope.length > 0
+    ? await supabase
+        .from("due_date_changes")
+        .select("id", { count: "exact", head: true })
+        .in("project_id", projectIdsInScope)
+    : { count: 0 };
+  const deadlineChanges = deadlineChangesResult.count ?? 0;
+
+  const scopedProjectsRaw = (projectsRes.data ?? []) as unknown as MetricProject[];
+  const scopedProjects = scope === "activity"
+    ? scopedProjectsRaw.filter(p => projectIdsInScope.includes(p.id) || (p.videos ?? []).length === 0)
+    : scopedProjectsRaw;
+  const categoryBreakdown = projectsByCategory(scopedProjects);
+
+  // --- Team Tab Data ---
+  const teamVideos = videos.filter(v => v.main_editor_id != null);
+  const completedVideos = videos.filter((v) => v.status === "Done");
+
   // --- Key Metrics ---
   const completedProductionVideos = completedVideos.filter(v => !isTranslationOnlyProject(v.projects));
   const totalMinutes = completedProductionVideos.reduce((acc, v) => acc + (v.duration_minutes ?? 0), 0);
   const totalSeconds = completedProductionVideos.reduce((acc, v) => acc + (v.duration_seconds ?? 0), 0);
+  const totalFinishedRuntimeMinutes = completedProductionVideos.reduce(
+    (acc, v) => acc + runtimeMinutes(v),
+    0,
+  );
 
-  const uniqueProjectsWithFeedback = new Map<number, number>();
-  completedVideos.forEach(v => {
-    const rating = v.projects?.feedback_submission?.rating_final_product;
-    if (v.projects?.id && rating) {
-      uniqueProjectsWithFeedback.set(v.projects.id, rating);
-    }
-  });
-
-  const totalScore = Array.from(uniqueProjectsWithFeedback.values()).reduce((sum, score) => sum + (Number(score) || 0), 0);
-  const avgScore = uniqueProjectsWithFeedback.size > 0 ? totalScore / uniqueProjectsWithFeedback.size : null;
-
-  const videosInReview = videos.filter(v =>
-    v.status === 'Review' &&
-    v.projects?.status !== 'Pending' &&
-    v.projects?.status !== 'Cancelled'
-  ).length;
-
-  // "In production" now comes from the shared rule module rather than a local copy, so a
-  // report and this page can never disagree about what counts. The rule itself is
-  // unchanged: not yet completed, in a project that is neither parked nor finished.
-  //
-  // The shapes differ — this page holds VIDEO rows with a nested project, the reports hold
-  // PROJECT rows with nested videos — which is why the rules take (video, project) rather
-  // than either container.
+  // "In production" comes from the shared rule module so Analytics and Reports agree 100%.
   const isVideoActive = (v: VideoRow) =>
-    v.projects ? isVideoInProduction(v, v.projects) : v.status !== 'Done';
+    v.projects ? isVideoInProduction(v, v.projects as unknown as MetricProject) : v.status !== 'Done';
 
   const activeVideos = videos.filter(isVideoActive);
+  // Strict subset of `activeVideos` so "In review" can never disagree with "In production".
+  const videosInReview = activeVideos.filter(v => v.status === 'Review').length;
 
   // --- Weekly Trend Data for Overview ---
   // Buckets completed videos by the week they were actually approved. This previously read
@@ -338,7 +427,7 @@ export default async function AnalyticsPage(props: {
   let completedWithoutDate = 0;
 
   completedVideos.forEach(v => {
-    const approvedAt = v.id != null ? approvedAtByVideo.get(v.id) : undefined;
+    const approvedAt = videoCompletedTimestamp(v, approvedAtByVideo);
     if (approvedAt == null) {
       completedWithoutDate += 1;
       return;
@@ -365,7 +454,7 @@ export default async function AnalyticsPage(props: {
   // would otherwise drag the average somewhere no real video has ever been.
   const cycleDurations = completedVideos
     .map(v => {
-      const approvedAt = v.id != null ? approvedAtByVideo.get(v.id) : undefined;
+      const approvedAt = videoCompletedTimestamp(v, approvedAtByVideo);
       if (approvedAt == null || !v.created_at) return null;
       const days = differenceInCalendarDays(new Date(approvedAt), parseISO(v.created_at));
       return days >= 0 ? days : null;
@@ -406,13 +495,16 @@ export default async function AnalyticsPage(props: {
   ];
 
   // --- Deadline risk --------------------------------------------------------
-  // Deadline is the video's own due date where one is set, otherwise the project's —
-  // the same rule the on-time table uses, so the two cards never disagree.
+  // Only TEAM-OWED active videos are evaluated against deadlines — videos already handed
+  // over to a lecturer (`Review`) are waiting on lecturer approval and must never inflate
+  // overdue counts (matching Dashboard, Team Workload, and My Projects).
   const today = startOfDay(new Date());
   const riskCounts = { overdue: 0, week: 0, month: 0, later: 0, none: 0 };
   const overdueByProject = new Map<number, { courseName: string; dueDate: string | null; daysLate: number; remaining: number }>();
 
-  activeVideos.forEach(v => {
+  const teamOwedActiveVideos = activeVideos.filter(v => v.status !== 'Review');
+
+  teamOwedActiveVideos.forEach(v => {
     const deadline = v.due_date ?? v.projects?.due_date ?? null;
     if (!deadline) {
       riskCounts.none += 1;
@@ -425,10 +517,12 @@ export default async function AnalyticsPage(props: {
       const project = v.projects;
       if (project?.id != null) {
         const existing = overdueByProject.get(project.id);
+        const daysLate = -daysLeft;
+        const isLater = daysLate > (existing?.daysLate ?? 0);
         overdueByProject.set(project.id, {
           courseName: project.course_name?.trim() || `Project #${project.id}`,
-          dueDate: deadline,
-          daysLate: Math.max(existing?.daysLate ?? 0, -daysLeft),
+          dueDate: isLater || !existing ? deadline : existing.dueDate,
+          daysLate: Math.max(existing?.daysLate ?? 0, daysLate),
           remaining: (existing?.remaining ?? 0) + 1,
         });
       }
@@ -461,7 +555,18 @@ export default async function AnalyticsPage(props: {
     .slice(0, 5);
 
   // --- Editor Leaderboard Data ---
-  const leaderboardMap: Record<string, { editorId: string; editorName: string; completedVideos: number; activeVideos: number; minutesProduced: number }> = {};
+  const leaderboardMap: Record<
+    string,
+    {
+      editorId: string;
+      editorName: string;
+      completedVideos: number;
+      inReviewVideos: number;
+      inReviewMinutes: number;
+      activeVideos: number;
+      minutesProduced: number;
+    }
+  > = {};
 
   teamVideos.forEach(v => {
     const editorId = v.main_editor_id ?? "unassigned";
@@ -470,7 +575,15 @@ export default async function AnalyticsPage(props: {
     if (editorId === "unassigned") return;
 
     if (!leaderboardMap[editorId]) {
-      leaderboardMap[editorId] = { editorId, editorName, completedVideos: 0, activeVideos: 0, minutesProduced: 0 };
+      leaderboardMap[editorId] = {
+        editorId,
+        editorName,
+        completedVideos: 0,
+        inReviewVideos: 0,
+        inReviewMinutes: 0,
+        activeVideos: 0,
+        minutesProduced: 0,
+      };
     }
 
     if (v.status === 'Done') {
@@ -481,6 +594,12 @@ export default async function AnalyticsPage(props: {
       }
     } else if (isVideoActive(v)) {
       leaderboardMap[editorId].activeVideos += 1;
+      if (v.status === 'Review') {
+        leaderboardMap[editorId].inReviewVideos += 1;
+        if (!isTranslationOnlyProject(v.projects)) {
+          leaderboardMap[editorId].inReviewMinutes += runtimeMinutes(v);
+        }
+      }
     }
   });
   const leaderboardData = Object.values(leaderboardMap);
@@ -495,7 +614,14 @@ export default async function AnalyticsPage(props: {
   const totalActiveAssigned = leaderboardData.reduce((sum, e) => sum + e.activeVideos, 0);
 
   // --- Sound Engineer Data (separate from editor workload) ---
-  type SoundEngineerEntry = { engineerId: string; engineerName: string; completedVideos: number; activeVideos: number; minutesProduced: number };
+  type SoundEngineerEntry = {
+    engineerId: string;
+    engineerName: string;
+    completedVideos: number;
+    audioPendingVideos: number;
+    activeVideos: number;
+    minutesProduced: number;
+  };
   const soundEngineerMap: Record<string, SoundEngineerEntry> = {};
 
   videos.forEach(v => {
@@ -506,7 +632,14 @@ export default async function AnalyticsPage(props: {
     const engineerName = seAssignment.profiles.full_name;
 
     if (!soundEngineerMap[engineerId]) {
-      soundEngineerMap[engineerId] = { engineerId, engineerName, completedVideos: 0, activeVideos: 0, minutesProduced: 0 };
+      soundEngineerMap[engineerId] = {
+        engineerId,
+        engineerName,
+        completedVideos: 0,
+        audioPendingVideos: 0,
+        activeVideos: 0,
+        minutesProduced: 0,
+      };
     }
 
     if (v.status === 'Done' && !isTranslationOnlyProject(v.projects)) {
@@ -514,6 +647,9 @@ export default async function AnalyticsPage(props: {
       soundEngineerMap[engineerId].minutesProduced += runtimeMinutes(v);
     } else if (isVideoActive(v)) {
       soundEngineerMap[engineerId].activeVideos += 1;
+      if (!v.audio_done && !isVideoAi(v, v.projects?.work_scope) && v.status !== 'Review') {
+        soundEngineerMap[engineerId].audioPendingVideos += 1;
+      }
     }
   });
 
@@ -573,27 +709,80 @@ export default async function AnalyticsPage(props: {
     final: { sum: 0, count: 0, label: "Final Product" }
   };
 
-  // Iterate over UNIQUE projects for feedback stats so we don't count same feedback multiple times per video
-  // We need to map by Project ID first
+  // Iterate over UNIQUE projects for feedback stats so we don't count same feedback multiple times per video.
+  // Handles both object and array embed shapes returned by PostgREST via `firstFeedback()`.
+  const feedbackProjectsById = new Map<number, MetricProject>();
   const projectFeedbacks = new Map<number, FeedbackSub>();
 
+  const actFromMs = effectiveActivityFrom ? parseISO(effectiveActivityFrom).getTime() : null;
+  const actToMs = effectiveActivityTo ? endOfDay(parseISO(effectiveActivityTo)).getTime() : null;
+  const feedbackInWindow = (submittedAt: string) => {
+    if (scope !== "activity" || (actFromMs == null && actToMs == null)) return true;
+    const ts = parseISO(submittedAt).getTime();
+    if (actFromMs != null && ts < actFromMs) return false;
+    if (actToMs != null && ts > actToMs) return false;
+    return true;
+  };
+
   videos.forEach(v => {
-    if (v.projects?.id && v.projects.feedback_submission) {
-      projectFeedbacks.set(v.projects.id, v.projects.feedback_submission);
+    if (!v.projects?.id) return;
+    const proj = v.projects as unknown as MetricProject;
+    const fb = firstFeedback(proj) as (FeedbackRow & { created_at?: string | null }) | null;
+    if (fb && fb.submitted_at && feedbackInWindow(fb.submitted_at)) {
+      projectFeedbacks.set(v.projects.id, fb);
+      feedbackProjectsById.set(v.projects.id, proj);
     }
   });
 
-  projectFeedbacks.forEach(fb => {
-    // 1. Avg Scores
-    if (fb.rating_pre_production) { categoryScores.pre.sum += fb.rating_pre_production; categoryScores.pre.count++; }
-    if (fb.rating_communication) { categoryScores.comm.sum += fb.rating_communication; categoryScores.comm.count++; }
-    if (fb.rating_quality) { categoryScores.qual.sum += fb.rating_quality; categoryScores.qual.count++; }
-    if (fb.rating_timeliness) { categoryScores.time.sum += fb.rating_timeliness; categoryScores.time.count++; }
-    if (fb.rating_final_product) { categoryScores.final.sum += fb.rating_final_product; categoryScores.final.count++; }
+  // Also capture feedback submitted on 0-video projects (e.g. events, design) when not filtered to an editor.
+  if (!editorIds) {
+    scopedProjectsRaw.forEach(proj => {
+      if (projectFeedbacks.has(proj.id)) return;
+      const fb = firstFeedback(proj) as (FeedbackRow & { created_at?: string | null }) | null;
+      if (fb && fb.submitted_at && feedbackInWindow(fb.submitted_at)) {
+        projectFeedbacks.set(proj.id, fb);
+        feedbackProjectsById.set(proj.id, proj);
+      }
+    });
+  }
 
-    // 2. Trend (also weekly for consistency?)
-    if (fb.created_at && fb.rating_final_product) {
-      const date = parseISO(fb.created_at);
+  const feedbackCommentEntries = collectFeedbackComments([...feedbackProjectsById.values()]);
+
+  projectFeedbacks.forEach(fb => {
+    // 1. Avg Scores per category (> 0 excludes unanswered zeroes)
+    const vals: number[] = [];
+    if (fb.rating_pre_production && fb.rating_pre_production > 0) {
+      categoryScores.pre.sum += fb.rating_pre_production;
+      categoryScores.pre.count++;
+      vals.push(fb.rating_pre_production);
+    }
+    if (fb.rating_communication && fb.rating_communication > 0) {
+      categoryScores.comm.sum += fb.rating_communication;
+      categoryScores.comm.count++;
+      vals.push(fb.rating_communication);
+    }
+    if (fb.rating_quality && fb.rating_quality > 0) {
+      categoryScores.qual.sum += fb.rating_quality;
+      categoryScores.qual.count++;
+      vals.push(fb.rating_quality);
+    }
+    if (fb.rating_timeliness && fb.rating_timeliness > 0) {
+      categoryScores.time.sum += fb.rating_timeliness;
+      categoryScores.time.count++;
+      vals.push(fb.rating_timeliness);
+    }
+    if (fb.rating_final_product && fb.rating_final_product > 0) {
+      categoryScores.final.sum += fb.rating_final_product;
+      categoryScores.final.count++;
+      vals.push(fb.rating_final_product);
+    }
+
+    // 2. Trend — plotted by actual submission date (`submitted_at`, fallback `created_at`)
+    // using the overall mean across all rated categories so the trend matches the headline score.
+    const trendDateStr = fb.submitted_at || fb.created_at;
+    if (trendDateStr && vals.length > 0) {
+      const submissionAvg = vals.reduce((a, b) => a + b, 0) / vals.length;
+      const date = parseISO(trendDateStr);
       const weekStart = startOfWeek(date);
       const weekLabel = format(weekStart, 'd MMM');
       const sortKey = weekStart.getTime();
@@ -601,7 +790,7 @@ export default async function AnalyticsPage(props: {
       if (!satisfactionTrendMap[weekLabel]) {
         satisfactionTrendMap[weekLabel] = { date: weekLabel, sum: 0, count: 0, sortKey };
       }
-      satisfactionTrendMap[weekLabel].sum += fb.rating_final_product;
+      satisfactionTrendMap[weekLabel].sum += submissionAvg;
       satisfactionTrendMap[weekLabel].count += 1;
     }
   });
@@ -613,6 +802,14 @@ export default async function AnalyticsPage(props: {
     { category: 'Timeliness', fullLabel: "Timeliness", score: categoryScores.time.count ? categoryScores.time.sum / categoryScores.time.count : 0 },
     { category: 'Final product', fullLabel: "Final Product", score: categoryScores.final.count ? categoryScores.final.sum / categoryScores.final.count : 0 },
   ];
+
+  // Overall satisfaction = mean of the scored categories — identical to the dashed `mean` line
+  // on `FeedbackCategoryChart` and `satisfaction().overall` on printed Reports.
+  const scoredCategoryMeans = feedbackCategoryData.filter(c => c.score > 0).map(c => c.score);
+  const avgScore =
+    scoredCategoryMeans.length > 0
+      ? scoredCategoryMeans.reduce((sum, s) => sum + s, 0) / scoredCategoryMeans.length
+      : null;
 
   const feedbackResponses = Math.max(
     categoryScores.pre.count,
@@ -665,31 +862,56 @@ export default async function AnalyticsPage(props: {
 
   const analyticsData = Object.values(aggregatedData);
 
-  // --- Workload Data ---
-  const completedTeamVideos = teamVideos.filter(v => v.status === "Done");
-  const workloadData = completedTeamVideos.reduce<Record<string, { name: string, [key: string]: number | string }>>((acc, video) => {
+  // --- Workload Data (Standard vs AI Approved + Waiting in Lecturer Review) ---
+  const runtimeByEditor = teamVideos.reduce<Record<string, EditorRuntimeRow>>((acc, video) => {
     const editorName = video.profiles?.full_name || "Unassigned";
     if (isTranslationOnlyProject(video.projects)) return acc;
     if (editorName === 'Unassigned') return acc;
-    const type = normalizeCategory(video.projects?.project_category);
+
+    const isApproved = video.status === "Done";
+    const isInReview = video.status === "Review" && isVideoActive(video);
+    if (!isApproved && !isInReview) return acc;
+
+    if (!acc[editorName]) {
+      acc[editorName] = {
+        name: editorName,
+        approvedStandardMinutes: 0,
+        approvedAiMinutes: 0,
+        inReviewMinutes: 0,
+        inReviewVideos: 0,
+        inReviewMissingDuration: 0,
+      };
+    }
+
     const minutes = runtimeMinutes(video);
-    if (!acc[editorName]) acc[editorName] = { name: editorName };
-    if (!acc[editorName][type]) acc[editorName][type] = 0;
-    acc[editorName][type] = (acc[editorName][type] as number) + Math.round(minutes * 100) / 100;
+    if (isApproved) {
+      if (isVideoAi(video, video.projects?.work_scope)) {
+        acc[editorName].approvedAiMinutes += minutes;
+      } else {
+        acc[editorName].approvedStandardMinutes += minutes;
+      }
+    } else if (isInReview) {
+      acc[editorName].inReviewVideos += 1;
+      if (minutes > 0) acc[editorName].inReviewMinutes += minutes;
+      else acc[editorName].inReviewMissingDuration += 1;
+    }
     return acc;
   }, {});
-  const stackedChartData = Object.values(workloadData).sort((a, b) => {
-    const total = (row: typeof a) => Object.entries(row).reduce((sum, [k, v]) => k === 'name' ? sum : sum + (Number(v) || 0), 0);
-    return total(b) - total(a);
-  });
+  const stackedChartData: EditorRuntimeRow[] = Object.values(runtimeByEditor);
 
   // --- Revision Stats (from the logs fetched above) ---
-  // Only 'Revision Requested' entries are revisions. This previously counted EVERY log row, so
-  // lecturer approvals and ready-for-review notices were being reported as rework — inflating the
-  // revision count roughly 5× and correspondingly understating the first-pass approval rate.
+  // Only 'Revision Requested' entries are revisions. Scope first-pass approval strictly to
+  // `completedProductionVideos` so unfinished videos with revisions can never distort or
+  // push first-pass approval below 0%.
+  const completedProductionIdSet = new Set(
+    completedProductionVideos.map(v => v.id).filter((id): id is number => id != null),
+  );
   const revisionRequestLogs = revisionLogs.filter(l => l.status_context === 'Revision Requested');
-  const totalRevisionRequests = revisionRequestLogs.length;
-  const videosWithRevision = new Set(revisionRequestLogs.map(l => l.video_id)).size;
+  const completedRevisionLogs = revisionRequestLogs.filter(l =>
+    completedProductionIdSet.has(l.video_id),
+  );
+  const totalRevisionRequests = completedRevisionLogs.length;
+  const videosWithRevision = new Set(completedRevisionLogs.map(l => l.video_id)).size;
   const revisionRate = completedProductionVideos.length > 0
     ? Math.round((videosWithRevision / completedProductionVideos.length) * 100)
     : 0;
@@ -717,6 +939,14 @@ export default async function AnalyticsPage(props: {
     categories != null ||
     facultyIds != null || prodiIds != null || lecturerIds != null ||
     (termIds != null && !usingYearDefault) || editorIds != null;
+
+  const activityYears = yearScope.years
+    .map(y => {
+      const b = academicYearDateBounds(y.name);
+      return b ? { name: y.name, from: b.from, to: b.to, isActive: y.is_active } : null;
+    })
+    .filter((y): y is { name: string; from: string; to: string; isActive: boolean } => y != null)
+    .sort((a, b) => (a.isActive === b.isActive ? b.name.localeCompare(a.name) : a.isActive ? -1 : 1));
 
   const mapToOptions = (items: Mappable[] | null | undefined) =>
     (items ?? []).map((item) => ({ value: item.id.toString(), label: item.full_name || item.name || "" }));
@@ -758,11 +988,22 @@ export default async function AnalyticsPage(props: {
             )}
           </div>
           <p className="text-sm text-gray-500">
-            {usingYearDefault && yearScope.active && (
+            {scope === "activity" ? (
               <>
-                <span className="font-medium text-gray-700">{yearScope.active.name}</span>
+                <span className="font-medium text-[color:var(--brand-ink)]">
+                  {effectiveActivityFrom && effectiveActivityTo
+                    ? `Completed ${format(parseISO(effectiveActivityFrom), "d MMM yyyy")} – ${format(parseISO(effectiveActivityTo), "d MMM yyyy")}`
+                    : "All time (by completion date)"}
+                </span>
                 {" · "}
               </>
+            ) : (
+              usingYearDefault && yearScope.active && (
+                <>
+                  <span className="font-medium text-gray-700">{yearScope.active.name} terms</span>
+                  {" · "}
+                </>
+              )
             )}
             {isFiltered ? (
               <>
@@ -779,7 +1020,7 @@ export default async function AnalyticsPage(props: {
               </>
             )}
             {" · "}
-            {formatMinutes(totalMinutes + Math.floor(totalSeconds / 60))} of finished runtime ·{" "}
+            {formatMinutes(totalFinishedRuntimeMinutes)} of finished runtime ·{" "}
             {leaderboardData.length} credited {leaderboardData.length === 1 ? "editor" : "editors"}
           </p>
         </div>
@@ -803,6 +1044,10 @@ export default async function AnalyticsPage(props: {
           editors={memberOptions(editors)}
           defaultTermIds={defaultTermIds}
           activeYearName={yearScope.active?.name ?? null}
+          scope={scope}
+          periodAll={periodAll}
+          defaultActivityRange={defaultActivityRange}
+          activityYears={activityYears}
           filteredCount={videos.length}
           totalCount={totalVideoCount}
         />
@@ -969,6 +1214,8 @@ export default async function AnalyticsPage(props: {
               </EmptyState>
             )}
           </div>
+
+          <FeedbackCommentsList entries={feedbackCommentEntries} />
         </TabsContent>
           </Tabs>
         </StaleContent>

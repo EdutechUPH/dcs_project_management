@@ -15,25 +15,18 @@ import {
 } from "@/components/ui/dropdown-menu"
 import { INK, SERIES, STATUS } from "@/components/insight/tokens"
 import {
+    deadlineLabel,
+    formatDate as formatDbDate,
+    projectDeadlineState,
+} from "@/lib/dates"
+import { isProjectCompleted, type MetricProject } from "@/lib/reports/metrics"
+import {
     getCategoryConfig,
     normalizeCategory,
     normalizeWorkScope,
 } from "@/lib/project-categories"
 
-const formatDate = (dateString: string) => {
-    if (!dateString) return 'N/A';
-    // If it's a full ISO string (has T or :), parse directly. Otherwise assume YYYY-MM-DD and append time for local midnight.
-    const date = (dateString.includes('T') || dateString.includes(':'))
-        ? new Date(dateString)
-        : new Date(`${dateString}T00:00:00`);
-
-    return date.toLocaleDateString('en-GB', {
-        day: '2-digit', month: 'short', year: 'numeric'
-    });
-};
-
-const daysBetween = (from: Date, to: Date) =>
-    Math.round((to.getTime() - from.getTime()) / 86_400_000);
+const formatDate = (dateString: string) => formatDbDate(dateString)
 
 
 export const columns: ColumnDef<Project>[] = [
@@ -182,35 +175,84 @@ export const columns: ColumnDef<Project>[] = [
         accessorKey: "due_date",
         header: "Due Date",
         cell: ({ row }) => {
-            const date = row.getValue("due_date") as string
             const project = row.original
+            const completed = isProjectCompleted(project as unknown as MetricProject)
+            const dl = projectDeadlineState(project, { isCompleted: completed })
 
-            const totalCount = project.videos.length
-            const doneCount = project.videos.filter((v) => v.status === 'Done').length
-            const isFinished =
-                project.status === 'Done' ||
-                (totalCount > 0 && doneCount === totalCount)
-
-            const due = date
-                ? (date.includes('T') || date.includes(':') ? new Date(date) : new Date(`${date}T00:00:00`))
-                : null
-            const isOverdue = due != null && due < new Date() && !isFinished
-            const daysLate = isOverdue && due ? daysBetween(due, new Date()) : 0
-
-            return (
-                <div className="whitespace-nowrap">
-                    <div className={`text-sm font-medium ${isOverdue ? 'text-[#b32f2f]' : 'text-gray-600'}`}>
-                        {formatDate(date)}
+            if (dl.kind === 'completed') {
+                return (
+                    <div className="whitespace-nowrap text-sm font-medium text-gray-600">
+                        {formatDate(project.due_date)}
                     </div>
-                    {/* "OVERDUE" in caps shouted the same volume however late it was. The number of
-                        days is both quieter and more useful for deciding what to chase first. */}
-                    {isOverdue && (
-                        <div className="text-xs text-[#b32f2f]">
-                            {daysLate} {daysLate === 1 ? 'day' : 'days'} late
+                )
+            }
+
+            if (dl.kind === 'all_items_done') {
+                return (
+                    <div className="whitespace-nowrap">
+                        <div className="text-sm font-medium text-gray-600">
+                            {formatDate(project.due_date)}
                         </div>
-                    )}
-                </div>
-            )
+                        <div className="text-xs font-medium text-emerald-700">
+                            All videos done
+                        </div>
+                    </div>
+                )
+            }
+
+            if (dl.kind === 'waiting_lecturer') {
+                return (
+                    <div className="whitespace-nowrap">
+                        <div className="text-sm font-medium text-gray-600">
+                            {formatDate(project.due_date)}
+                        </div>
+                        <div className="text-xs font-medium text-blue-700">
+                            {dl.reviewCount} in lecturer review
+                        </div>
+                    </div>
+                )
+            }
+
+            if (dl.kind === 'team_overdue') {
+                const sub =
+                    dl.totalItemCount > 0 && dl.overdueItemCount > 0
+                        ? `${dl.daysLate}d late · ${dl.overdueItemCount} ${dl.overdueItemCount === 1 ? 'video' : 'videos'}`
+                        : `${dl.daysLate} ${dl.daysLate === 1 ? 'day' : 'days'} late`
+                return (
+                    <div
+                        className="whitespace-nowrap"
+                        title={dl.mostUrgentTitle ? `Most urgent: ${dl.mostUrgentTitle}` : undefined}
+                    >
+                        <div className="text-sm font-medium text-[#b32f2f]">
+                            {formatDate(dl.effectiveDueDate || project.due_date)}
+                        </div>
+                        <div className="text-xs text-[#b32f2f]">{sub}</div>
+                    </div>
+                )
+            }
+
+            if (dl.kind === 'team_upcoming') {
+                const isSoon = dl.daysLeft != null && dl.daysLeft <= 7
+                return (
+                    <div
+                        className="whitespace-nowrap"
+                        title={dl.mostUrgentTitle ? `Next due: ${dl.mostUrgentTitle}` : undefined}
+                    >
+                        <div className={`text-sm font-medium ${isSoon ? 'text-amber-700' : 'text-gray-600'}`}>
+                            {formatDate(dl.effectiveDueDate || project.due_date)}
+                        </div>
+                        {isSoon ? (
+                            <div className="text-xs font-medium text-amber-700">
+                                {deadlineLabel(dl.daysLeft)}
+                            </div>
+                        ) : dl.isPerItemDeadline ? (
+                            <div className="text-xs text-gray-400">Next video due</div>
+                        ) : null}
+                    </div>
+                )
+            }
+
+            return <div className="whitespace-nowrap text-sm text-gray-400">—</div>
         },
     },
     {

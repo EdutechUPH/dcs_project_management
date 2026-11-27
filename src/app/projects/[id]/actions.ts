@@ -9,6 +9,7 @@ import { type DesignSpecs } from '@/lib/types';
 import {
   deriveLegacyProjectType,
   getCategoryConfig,
+  isProjectAiOnly,
   normalizeCategory,
 } from '@/lib/project-categories';
 
@@ -131,28 +132,33 @@ export async function addVideoToProject(projectId: number, formData: FormData) {
   // project. Ordered because a project can carry more than one Main Editor assignment (three
   // do); without it the seeded editor would be whichever row Postgres happened to return.
   // Earliest assignment wins, matching db_backfill_main_editor.sql.
-  const { data: mainEditorAssignment } = await supabase
-    .from('project_assignments')
-    .select('profile_id')
-    .eq('project_id', projectId)
-    .eq('role', MAIN_EDITOR_ROLE)
-    .order('created_at', { ascending: true })
-    .order('id', { ascending: true })
-    .limit(1)
-    .single();
-
-  // Get current max position to append to the end
-  const { data: maxPosData } = await supabase
-    .from('videos')
-    .select('position')
-    .eq('project_id', projectId)
-    .order('position', { ascending: false })
-    .limit(1)
-    .single();
+  const [{ data: mainEditorAssignment }, { data: maxPosData }, { data: projectMeta }] =
+    await Promise.all([
+      supabase
+        .from('project_assignments')
+        .select('profile_id')
+        .eq('project_id', projectId)
+        .eq('role', MAIN_EDITOR_ROLE)
+        .order('created_at', { ascending: true })
+        .order('id', { ascending: true })
+        .limit(1)
+        .single(),
+      supabase
+        .from('videos')
+        .select('position')
+        .eq('project_id', projectId)
+        .order('position', { ascending: false })
+        .limit(1)
+        .single(),
+      supabase.from('projects').select('work_scope').eq('id', projectId).single(),
+    ]);
 
   const nextPosition = (maxPosData?.position ?? 0) + 1;
+  const isAiVideo =
+    formData.get('is_ai_video') === 'on' ||
+    isProjectAiOnly(projectMeta?.work_scope as string[] | null | undefined);
 
-  const newVideo = {
+  const baseVideo = {
     project_id: projectId,
     title: title,
     status: 'Requested',
@@ -160,7 +166,15 @@ export async function addVideoToProject(projectId: number, formData: FormData) {
     position: nextPosition,
   };
 
-  const { error } = await supabase.from('videos').insert(newVideo);
+  let { error } = await supabase
+    .from('videos')
+    .insert(isAiVideo ? { ...baseVideo, is_ai_video: true } : baseVideo);
+
+  if (error?.code === '42703') {
+    const retry = await supabase.from('videos').insert(baseVideo);
+    error = retry.error;
+  }
+
   if (error) {
     console.error('Error adding video:', error);
     return;
@@ -261,29 +275,113 @@ export async function updateVideo(prevState: FormState, formData: FormData): Pro
 
   const videoDueDate = formData.get('due_date') as string | null;
 
-  const videoData = {
+  const status = formData.get('status') as string;
+  const durationMinutes = Number(formData.get('duration_minutes')) || 0;
+  const durationSeconds = Number(formData.get('duration_seconds')) || 0;
+  const videoLink = ((formData.get('video_link') as string | null) ?? '').trim();
+
+  // Check category + project assignments to enforce role-aware Done rules on Course Videos
+  const [{ data: { user } }, { data: projMeta }] = await Promise.all([
+    supabase.auth.getUser(),
+    supabase
+      .from('projects')
+      .select('project_category, project_assignments(profile_id, role)')
+      .eq('id', projectId)
+      .single(),
+  ]);
+
+  const category = normalizeCategory(projMeta?.project_category);
+  const isSimpleCategory = category === 'Video Chapel' || category === 'Social Media';
+
+  if (user && status === 'Done' && category === 'Course Video') {
+    const { data: userProfile } = await supabase
+      .from('profiles')
+      .select('role')
+      .eq('id', user.id)
+      .single();
+    const projectIds = (projMeta?.project_assignments ?? [])
+      .filter((a: { role: string }) => a.role === 'Instructional Designer')
+      .map((a: { profile_id: string }) => a.profile_id);
+    if (
+      projectIds.length > 0 &&
+      userProfile?.role !== 'Admin' &&
+      !projectIds.includes(user.id)
+    ) {
+      return {
+        error:
+          'Only the project’s Instructional Designer (or lecturer approval) can mark Course Videos as Done.',
+      };
+    }
+  }
+
+  // Require Duration (> 0s) — and Video Link on non-simple projects — before Review or Done
+  if (status === 'Review' || status === 'Done') {
+    const missingLink = !isSimpleCategory && !videoLink;
+    const missingDuration = durationMinutes <= 0 && durationSeconds <= 0;
+    if (missingLink && missingDuration) {
+      return {
+        error: 'Please add a Video Link and Duration before moving this video to Review or Done.',
+      };
+    }
+    if (missingLink) {
+      return {
+        error: 'Please add a Video Link before moving this video to Review or Done.',
+      };
+    }
+    if (missingDuration) {
+      return {
+        error: 'Please enter the video Duration before moving this video to Review or Done.',
+      };
+    }
+  }
+
+  const videoData: Record<string, unknown> = {
     title: formData.get('title') as string,
-    status: formData.get('status') as string,
+    status,
     // Empty means "inherit the project due date" — store NULL, not ''.
     due_date: videoDueDate?.trim() ? videoDueDate : null,
-    duration_minutes: Number(formData.get('duration_minutes')) || 0,
-    duration_seconds: Number(formData.get('duration_seconds')) || 0,
+    duration_minutes: durationMinutes,
+    duration_seconds: durationSeconds,
     video_size_mb: formData.get('video_size_mb') ? Number(formData.get('video_size_mb')) : null,
     language: formData.get('language') as string,
     has_english_subtitle: formData.get('has_english_subtitle') === 'on',
     has_indonesian_subtitle: formData.get('has_indonesian_subtitle') === 'on',
-    video_link: formData.get('video_link') as string,
+    video_link: videoLink,
     main_editor_id: mainEditorId || null,
     notes: formData.get('notes') as string,
     // Clear revision notes if marked as Done
-    ...(formData.get('status') === 'Done' ? { revision_notes: null } : {})
+    ...(status === 'Done' ? { revision_notes: null } : {}),
   };
-  const { error } = await supabase.from('videos').update(videoData).eq('id', videoId);
+
+  const hasAiField = formData.has('is_ai_video_present');
+  const isAiVideo = formData.get('is_ai_video') === 'on';
+
+  const optionalCols: Record<string, unknown> = {
+    ...(status === 'Review' || status === 'Done' ? { audio_done: true } : {}),
+    ...(hasAiField ? { is_ai_video: isAiVideo } : {}),
+  };
+
+  let { error } = await supabase
+    .from('videos')
+    .update(
+      Object.keys(optionalCols).length > 0 ? { ...videoData, ...optionalCols } : videoData,
+    )
+    .eq('id', videoId);
+
+  if (error?.code === '42703') {
+    const retry = await supabase.from('videos').update(videoData).eq('id', videoId);
+    error = retry.error;
+  }
+
   if (error) {
     console.error('Error updating video:', error);
     return { error: 'Failed to update video.' };
   }
   revalidatePath(`/projects/${projectId}`);
+  revalidatePath('/');
+  revalidatePath('/workload');
+  revalidatePath('/my-projects');
+  revalidatePath('/analytics');
   return { message: 'Video updated successfully' };
 }
 
@@ -554,6 +652,28 @@ export async function markVideoReadyForReview(formData: FormData) {
 
   if (!videoId || !projectId) return { error: 'Missing fields' };
 
+  // Verify the video has both a link and duration before handing it over for lecturer review
+  const { data: videoCheck } = await supabase
+    .from('videos')
+    .select('video_link, duration_minutes, duration_seconds')
+    .eq('id', videoId)
+    .single();
+
+  if (videoCheck) {
+    const hasLink = Boolean(videoCheck.video_link?.trim());
+    const hasDuration =
+      (videoCheck.duration_minutes ?? 0) > 0 || (videoCheck.duration_seconds ?? 0) > 0;
+    if (!hasLink || !hasDuration) {
+      return {
+        error: !hasLink && !hasDuration
+          ? 'Please click Edit and add both a Video Link and Duration before sending for review.'
+          : !hasLink
+            ? 'Please click Edit and add a Video Link before sending for review.'
+            : 'Please click Edit and enter the video Duration before sending for review.',
+      };
+    }
+  }
+
   // Log the completion in the history log
   const logText = completionNotes?.trim() || 'Editor marked the video as ready for review.';
   const { error: logError } = await supabase.from('video_feedback_log').insert({
@@ -620,5 +740,427 @@ export async function internalRequestRevision(formData: FormData) {
 
   revalidatePath(`/projects/${projectId}`);
   revalidatePath('/');
+  return { success: true };
+}
+
+/**
+ * Updates a single video's per-video due date override (or clears it to NULL to inherit project.due_date).
+ */
+export async function updateVideoDueDate(
+  videoId: number,
+  projectId: number,
+  dueDate: string | null,
+): Promise<{ success: true } | { error: string }> {
+  const supabase = await createClient();
+  const normalized = dueDate?.trim() ? dueDate.trim() : null;
+
+  const { error } = await supabase
+    .from('videos')
+    .update({ due_date: normalized })
+    .eq('id', videoId)
+    .eq('project_id', projectId);
+
+  if (error) {
+    console.error('Error updating video due date:', error);
+    return { error: error.message || 'Failed to update video deadline.' };
+  }
+
+  revalidatePath(`/projects/${projectId}`);
+  revalidatePath('/');
+  revalidatePath('/workload');
+  revalidatePath('/my-projects');
+  revalidatePath('/analytics');
+  return { success: true };
+}
+
+/**
+ * Batch-updates per-video due dates across a project (used by the Schedule Deadlines modal).
+ */
+export async function batchUpdateVideoDueDates(
+  projectId: number,
+  updates: { videoId: number; dueDate: string | null }[],
+): Promise<{ success: true; updated: number } | { error: string }> {
+  if (!updates.length) return { success: true, updated: 0 };
+  const supabase = await createClient();
+
+  const results = await Promise.all(
+    updates.map(u =>
+      supabase
+        .from('videos')
+        .update({ due_date: u.dueDate?.trim() ? u.dueDate.trim() : null })
+        .eq('id', u.videoId)
+        .eq('project_id', projectId),
+    ),
+  );
+
+  const failed = results.find(r => r.error);
+  if (failed?.error) {
+    console.error('Error batch-updating video due dates:', failed.error);
+    return { error: failed.error.message || 'Failed to update one or more video deadlines.' };
+  }
+
+  revalidatePath(`/projects/${projectId}`);
+  revalidatePath('/');
+  revalidatePath('/workload');
+  revalidatePath('/my-projects');
+  revalidatePath('/analytics');
+  return { success: true, updated: updates.length };
+}
+
+/**
+ * Adds a non-video deliverable (graphic design asset, slide deck, photo set, etc.) to a project.
+ */
+export async function addDeliverable(
+  projectId: number,
+  input: {
+    title: string;
+    deliverable_type: string;
+    assignee_id?: string | null;
+    due_date?: string | null;
+    asset_url?: string | null;
+    notes?: string | null;
+  },
+): Promise<{ success: true } | { error: string }> {
+  const title = input.title.trim();
+  if (!title) return { error: 'Please enter a deliverable title.' };
+  const supabase = await createClient();
+
+  const { data: maxPosData } = await supabase
+    .from('project_deliverables')
+    .select('position')
+    .eq('project_id', projectId)
+    .order('position', { ascending: false })
+    .limit(1)
+    .maybeSingle();
+
+  const nextPosition = (maxPosData?.position ?? 0) + 1;
+
+  const { error } = await supabase.from('project_deliverables').insert({
+    project_id: projectId,
+    title,
+    deliverable_type: input.deliverable_type.trim() || 'Graphic Design',
+    assignee_id: input.assignee_id?.trim() || null,
+    due_date: input.due_date?.trim() || null,
+    asset_url: input.asset_url?.trim() || null,
+    notes: input.notes?.trim() || null,
+    status: 'Requested',
+    position: nextPosition,
+  });
+
+  if (error) {
+    console.error('Error adding deliverable:', error);
+    return { error: error.message || 'Failed to add deliverable.' };
+  }
+
+  revalidatePath(`/projects/${projectId}`);
+  revalidatePath('/');
+  revalidatePath('/workload');
+  revalidatePath('/my-projects');
+  revalidatePath('/reports');
+  return { success: true };
+}
+
+/**
+ * Updates a non-video deliverable (status, due date, assignee, title, asset link, notes).
+ */
+export async function updateDeliverable(
+  deliverableId: number,
+  projectId: number,
+  patch: {
+    title?: string;
+    deliverable_type?: string;
+    assignee_id?: string | null;
+    status?: 'Requested' | 'In Progress' | 'Review' | 'Done';
+    due_date?: string | null;
+    asset_url?: string | null;
+    notes?: string | null;
+  },
+): Promise<{ success: true } | { error: string }> {
+  const supabase = await createClient();
+  const updateData: Record<string, unknown> = {};
+  if (patch.title !== undefined) updateData.title = patch.title.trim();
+  if (patch.deliverable_type !== undefined) updateData.deliverable_type = patch.deliverable_type.trim();
+  if (patch.assignee_id !== undefined) updateData.assignee_id = patch.assignee_id?.trim() || null;
+  if (patch.status !== undefined) updateData.status = patch.status;
+  if (patch.due_date !== undefined) updateData.due_date = patch.due_date?.trim() || null;
+  if (patch.asset_url !== undefined) updateData.asset_url = patch.asset_url?.trim() || null;
+  if (patch.notes !== undefined) updateData.notes = patch.notes?.trim() || null;
+
+  const { error } = await supabase
+    .from('project_deliverables')
+    .update(updateData)
+    .eq('id', deliverableId)
+    .eq('project_id', projectId);
+
+  if (error) {
+    console.error('Error updating deliverable:', error);
+    return { error: error.message || 'Failed to update deliverable.' };
+  }
+
+  revalidatePath(`/projects/${projectId}`);
+  revalidatePath('/');
+  revalidatePath('/workload');
+  revalidatePath('/my-projects');
+  revalidatePath('/reports');
+  return { success: true };
+}
+
+/**
+ * Deletes a non-video deliverable from a project.
+ */
+export async function deleteDeliverable(
+  deliverableId: number,
+  projectId: number,
+): Promise<{ success: true } | { error: string }> {
+  const supabase = await createClient();
+  const { error } = await supabase
+    .from('project_deliverables')
+    .delete()
+    .eq('id', deliverableId)
+    .eq('project_id', projectId);
+
+  if (error) {
+    console.error('Error deleting deliverable:', error);
+    return { error: error.message || 'Failed to delete deliverable.' };
+  }
+
+  revalidatePath(`/projects/${projectId}`);
+  revalidatePath('/');
+  revalidatePath('/workload');
+  revalidatePath('/my-projects');
+  revalidatePath('/reports');
+  return { success: true };
+}
+
+/**
+ * 1-click parallel audio toggle for Sound Engineers (and Admins / IDs).
+ * Moving a video to Review or Done also sets audio_done = true automatically.
+ */
+export async function toggleVideoAudioDone(
+  videoId: number,
+  projectId: number,
+  audioDone: boolean,
+): Promise<{ success: true } | { error: string }> {
+  const supabase = await createClient();
+  const { data: { user } } = await supabase.auth.getUser();
+  if (!user) return { error: 'You must be signed in.' };
+
+  const [{ data: profile }, { data: assignments }, { data: videoRow }] = await Promise.all([
+    supabase.from('profiles').select('role, default_project_role').eq('id', user.id).single(),
+    supabase
+      .from('project_assignments')
+      .select('profile_id, role')
+      .eq('project_id', projectId)
+      .eq('profile_id', user.id),
+    supabase.from('videos').select('main_editor_id, revision_notes').eq('id', videoId).single(),
+  ]);
+
+  const isSoundOrLeader =
+    profile?.role === 'Admin' ||
+    profile?.role === 'Instructional Designer' ||
+    profile?.default_project_role === 'Sound Engineer' ||
+    (assignments ?? []).some(a => a.role === 'Sound Engineer' || a.role === 'Instructional Designer');
+
+  // Video editors can also flag a revision as needing audio rework (setting audio_done = false),
+  // while marking audio done stays with the Sound Engineer, ID, or Admin.
+  const canFlagAudioRework =
+    !audioDone &&
+    Boolean(videoRow?.revision_notes) &&
+    (videoRow?.main_editor_id === user.id || (assignments ?? []).length > 0);
+
+  if (!isSoundOrLeader && !canFlagAudioRework) {
+    return { error: 'Only the Sound Engineer, Instructional Designer, or Admin can mark audio as done.' };
+  }
+
+  const { error } = await supabase
+    .from('videos')
+    .update({
+      audio_done: audioDone,
+      audio_done_at: audioDone ? new Date().toISOString() : null,
+    })
+    .eq('id', videoId)
+    .eq('project_id', projectId);
+
+  if (error) {
+    if (error.code === '42703') {
+      return {
+        error: 'Please run db_schema_video_audio_done.sql in Supabase first to enable audio tracking.',
+      };
+    }
+    console.error('Error toggling video audio_done:', error);
+    return { error: error.message || 'Failed to update audio status.' };
+  }
+
+  revalidatePath(`/projects/${projectId}`);
+  revalidatePath('/workload');
+  revalidatePath('/my-projects');
+  revalidatePath('/analytics');
+  return { success: true };
+}
+
+/**
+ * 1-click status transition on a video row (with optional delivery info when moving to Review / Done).
+ * Enforces:
+ *   - Sound-Engineer-only users cannot edit main video status (they use the Audio Done toggle).
+ *   - Course Videos with an assigned Instructional Designer can only be manually marked Done by that ID or Admin.
+ *   - Review / Done requires Duration (>0s) and, on standard flows, a Video Link.
+ *   - Moving to Review or Done automatically marks `audio_done = true`.
+ */
+export async function quickUpdateVideoStatus(
+  projectId: number,
+  videoId: number,
+  newStatus: string,
+  completion?: {
+    video_link?: string;
+    duration_minutes?: number;
+    duration_seconds?: number;
+    video_size_mb?: number | null;
+    has_english_subtitle?: boolean;
+    has_indonesian_subtitle?: boolean;
+    completion_notes?: string;
+  },
+): Promise<{ success: true } | { error: string }> {
+  const supabase = await createClient();
+  const { data: { user } } = await supabase.auth.getUser();
+  if (!user) return { error: 'You must be signed in.' };
+
+  const [{ data: profile }, { data: project }, { data: video }] = await Promise.all([
+    supabase.from('profiles').select('role').eq('id', user.id).single(),
+    supabase
+      .from('projects')
+      .select('project_category, project_assignments(profile_id, role)')
+      .eq('id', projectId)
+      .single(),
+    supabase
+      .from('videos')
+      .select('id, status, main_editor_id, video_link, duration_minutes, duration_seconds, video_size_mb')
+      .eq('id', videoId)
+      .eq('project_id', projectId)
+      .single(),
+  ]);
+
+  if (!project || !video) return { error: 'Video not found.' };
+
+  const assignments = (project.project_assignments ?? []) as { profile_id: string; role: string }[];
+  const myRoles = assignments.filter(a => a.profile_id === user.id).map(a => a.role);
+  const isAdmin = profile?.role === 'Admin';
+  const isGlobalId = profile?.role === 'Instructional Designer';
+  const isProjectId = myRoles.includes('Instructional Designer');
+  const isSoundEngineerOnly =
+    !isAdmin &&
+    !isGlobalId &&
+    myRoles.length > 0 &&
+    myRoles.every(r => r === 'Sound Engineer') &&
+    video.main_editor_id !== user.id;
+
+  if (isSoundEngineerOnly) {
+    return {
+      error: 'Sound Engineers use the Audio Done toggle; video status is updated by the video editor or ID.',
+    };
+  }
+
+  const category = normalizeCategory(project.project_category);
+  const isSimpleCategory = category === 'Video Chapel' || category === 'Social Media';
+
+  // Enforce ID-only manual Done on Course Videos that have an ID assigned
+  const projectIdUsers = assignments
+    .filter(a => a.role === 'Instructional Designer')
+    .map(a => a.profile_id);
+
+  if (newStatus === 'Done' && category === 'Course Video' && projectIdUsers.length > 0) {
+    if (!isAdmin && !isProjectId) {
+      return {
+        error:
+          'Only the project’s Instructional Designer (or lecturer approval) can mark Course Videos as Done.',
+      };
+    }
+  }
+
+  const finalLink =
+    completion?.video_link !== undefined ? completion.video_link.trim() : (video.video_link ?? '').trim();
+  const finalMinutes =
+    completion?.duration_minutes !== undefined ? completion.duration_minutes : (video.duration_minutes ?? 0);
+  const finalSeconds =
+    completion?.duration_seconds !== undefined ? completion.duration_seconds : (video.duration_seconds ?? 0);
+
+  if (newStatus === 'Review' || newStatus === 'Done') {
+    const missingLink = !isSimpleCategory && !finalLink;
+    const missingDuration = finalMinutes <= 0 && finalSeconds <= 0;
+    if (missingLink && missingDuration) {
+      return { error: 'Please add both a Video Link and Duration first.' };
+    }
+    if (missingLink) {
+      return { error: 'Please add a Video Link first.' };
+    }
+    if (missingDuration) {
+      return { error: 'Please enter the video Duration first.' };
+    }
+  }
+
+  const updatePayload: Record<string, unknown> = {
+    status: newStatus,
+    ...(completion?.video_link !== undefined ? { video_link: finalLink } : {}),
+    ...(completion?.duration_minutes !== undefined ? { duration_minutes: finalMinutes } : {}),
+    ...(completion?.duration_seconds !== undefined ? { duration_seconds: finalSeconds } : {}),
+    ...(completion?.video_size_mb !== undefined ? { video_size_mb: completion.video_size_mb } : {}),
+    ...(completion?.has_english_subtitle !== undefined
+      ? { has_english_subtitle: completion.has_english_subtitle }
+      : {}),
+    ...(completion?.has_indonesian_subtitle !== undefined
+      ? { has_indonesian_subtitle: completion.has_indonesian_subtitle }
+      : {}),
+    ...(newStatus === 'Done' || newStatus === 'Review' ? { revision_notes: null } : {}),
+  };
+
+  let { error } = await supabase
+    .from('videos')
+    .update(
+      newStatus === 'Review' || newStatus === 'Done'
+        ? { ...updatePayload, audio_done: true }
+        : updatePayload,
+    )
+    .eq('id', videoId)
+    .eq('project_id', projectId);
+
+  if (error?.code === '42703') {
+    const retry = await supabase
+      .from('videos')
+      .update(updatePayload)
+      .eq('id', videoId)
+      .eq('project_id', projectId);
+    error = retry.error;
+  }
+
+  if (error) {
+    console.error('Error updating video status:', error);
+    return { error: error.message || 'Failed to update video status.' };
+  }
+
+  // Write clear audit history when transitioning to Review or Done
+  if (newStatus === 'Done' && video.status !== 'Done') {
+    const feedbackText = isProjectId
+      ? 'Approved by Instructional Designer.'
+      : isAdmin
+        ? 'Marked as Done by Admin.'
+        : 'Marked as Done by editor.';
+    await supabase.from('video_feedback_log').insert({
+      video_id: videoId,
+      feedback_text: feedbackText,
+      status_context: 'Approved',
+    });
+  } else if (newStatus === 'Review' && video.status !== 'Review') {
+    await supabase.from('video_feedback_log').insert({
+      video_id: videoId,
+      feedback_text: completion?.completion_notes?.trim() || 'Sent to lecturer for review.',
+      status_context: 'Ready for Review',
+    });
+  }
+
+  revalidatePath(`/projects/${projectId}`);
+  revalidatePath('/');
+  revalidatePath('/workload');
+  revalidatePath('/my-projects');
+  revalidatePath('/analytics');
+  revalidatePath('/reports');
   return { success: true };
 }

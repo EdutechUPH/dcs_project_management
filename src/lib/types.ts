@@ -58,6 +58,32 @@ export interface Video {
   due_date?: string | null;
   /** First hand-off to the lecturer (status entered 'Review'). Stamped by DB trigger. */
   delivered_at?: string | null;
+  /** First approval/completion (status entered 'Done'). Stamped by DB trigger. */
+  completed_at?: string | null;
+  /** Parallel audio track toggled by the Sound Engineer (auto-true on Review/Done). */
+  audio_done?: boolean | null;
+  audio_done_at?: string | null;
+  /** True when produced via AI (skips taping & Sound Engineer queue, coloured separately in Analytics). */
+  is_ai_video?: boolean | null;
+}
+
+export type DeliverableStatus = 'Requested' | 'In Progress' | 'Review' | 'Done';
+
+export interface ProjectDeliverable {
+  id: number;
+  created_at: string;
+  project_id: number;
+  title: string;
+  deliverable_type: string;
+  assignee_id: string | null;
+  status: DeliverableStatus;
+  /** Per-deliverable deadline. NULL = inherit projects.due_date. */
+  due_date?: string | null;
+  delivered_at?: string | null;
+  completed_at?: string | null;
+  asset_url?: string | null;
+  notes?: string | null;
+  position: number;
 }
 
 export interface Assignment {
@@ -105,6 +131,7 @@ export interface Project {
   prodi: { name: string, faculties?: { name: string } | null } | null;
   terms: { name: string } | null;
   videos: Video[];
+  project_deliverables?: ProjectDeliverable[];
   project_assignments: Assignment[];
   feedback_submission: FeedbackSubmission | null;
   status?: string;

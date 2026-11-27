@@ -13,6 +13,7 @@
 'use client';
 
 import {
+    collectFeedbackComments,
     deliverableCompleteness,
     editorCredit,
     firstFeedback,
@@ -20,6 +21,7 @@ import {
     isProjectOngoing,
     isProjectParked,
     isVideoCompleted,
+    isVideoDelivered,
     isVideoInProduction,
     projectRoleCredit,
     projectsByCategory,
@@ -60,6 +62,7 @@ type Props = {
     projects: MetricProject[];
     members: TeamMember[];
     termNames: string[];
+    periodLabel?: string | null;
     generatedAt: string;
 };
 
@@ -76,10 +79,18 @@ const BASE_SHEETS = [
     'How it was received',
 ] as const;
 
-const footer = (index: number) =>
-    `Sheet ${index + 1} of ${BASE_SHEETS.length} · ${BASE_SHEETS[index]}`;
+const COMMENTS_SHEET_TITLE = 'Lecturer comments';
 
-export default function TeamReport({ projects, members, termNames, generatedAt }: Props) {
+export default function TeamReport({ projects, members, termNames, periodLabel = null, generatedAt }: Props) {
+    const allFeedbackComments = collectFeedbackComments(projects);
+    const qualitativeFeedback = allFeedbackComments.filter(
+        e => Boolean(e.improvementAspects || e.overallComments || e.needsImprovement),
+    );
+    const sheetTitles = qualitativeFeedback.length > 0
+        ? [...BASE_SHEETS, COMMENTS_SHEET_TITLE]
+        : [...BASE_SHEETS];
+    const footer = (index: number) =>
+        `Sheet ${index + 1} of ${sheetTitles.length} · ${sheetTitles[index]}`;
     // -----------------------------------------------------------------------
     // Populations
     // -----------------------------------------------------------------------
@@ -91,9 +102,10 @@ export default function TeamReport({ projects, members, termNames, generatedAt }
         project => (project.videos ?? []).map(video => ({ video, project })),
     );
     const completedVideos = allVideos.filter(v => isVideoCompleted(v.video));
+    const deliveredVideos = allVideos.filter(v => isVideoDelivered(v.video));
     const inProductionVideos = allVideos.filter(v => isVideoInProduction(v.video, v.project));
     const totalMinutes = completedVideos.reduce((sum, v) => sum + runtimeMinutes(v.video), 0);
-    const punctuality = summarisePunctuality(completedVideos);
+    const punctuality = summarisePunctuality(deliveredVideos);
 
     // Completed videos carrying no duration at all. The runtime headline is a sum over the
     // ones that do, so a gap here means the figure is an undercount — and a runtime total
@@ -182,6 +194,7 @@ export default function TeamReport({ projects, members, termNames, generatedAt }
                     title={BASE_SHEETS[0]}
                     chip={`${projects.length} projects`}
                     terms={termNames}
+                    periodLabel={periodLabel}
                     generatedAt={generatedAt}
                 />
 
@@ -283,6 +296,7 @@ export default function TeamReport({ projects, members, termNames, generatedAt }
                     title={BASE_SHEETS[1]}
                     chip={`${contributorCount} people`}
                     terms={termNames}
+                    periodLabel={periodLabel}
                     generatedAt={generatedAt}
                 />
 
@@ -381,6 +395,7 @@ export default function TeamReport({ projects, members, termNames, generatedAt }
                     title={BASE_SHEETS[2]}
                     chip={`${ratedProjects} of ${projects.length} rated`}
                     terms={termNames}
+                    periodLabel={periodLabel}
                     generatedAt={generatedAt}
                 />
 
@@ -486,6 +501,109 @@ export default function TeamReport({ projects, members, termNames, generatedAt }
 
                 <Footer>{footer(2)}</Footer>
             </article>
+
+            {/* ============================ SHEET 4 (when written feedback exists) ============================ */}
+            {qualitativeFeedback.length > 0 && (
+                <article className={sheet}>
+                    <Masthead
+                        kicker="Team report · Qualitative feedback"
+                        title={COMMENTS_SHEET_TITLE}
+                        chip={`${qualitativeFeedback.length} of ${scores.responses} with notes`}
+                        terms={termNames}
+                        periodLabel={periodLabel}
+                        generatedAt={generatedAt}
+                    />
+
+                    <div className="mt-7 flex-1 space-y-5">
+                        <SectionRule>Lecturer comments &amp; suggestions</SectionRule>
+                        <p className="text-[8.5pt] leading-relaxed text-gray-500">
+                            Written comments and improvement suggestions from post-project feedback forms
+                            (newest first; ratings-only responses without written text are omitted).
+                        </p>
+
+                        <ul className="space-y-3.5">
+                            {qualitativeFeedback.map(entry => {
+                                const submittedLabel = (() => {
+                                    try {
+                                        return new Date(entry.submittedAt).toLocaleDateString('en-GB', {
+                                            day: '2-digit',
+                                            month: 'short',
+                                            year: 'numeric',
+                                        });
+                                    } catch {
+                                        return entry.submittedAt.slice(0, 10);
+                                    }
+                                })();
+
+                                return (
+                                    <li
+                                        key={entry.projectId}
+                                        className={`report-row rounded border p-3.5 ${
+                                            entry.needsImprovement
+                                                ? 'border-amber-200 bg-amber-50/30'
+                                                : 'border-gray-200 bg-white'
+                                        }`}
+                                    >
+                                        <div className="flex items-baseline justify-between gap-4">
+                                            <div className="min-w-0">
+                                                <p className="text-[9.5pt] font-semibold leading-snug text-gray-900">
+                                                    {entry.courseName}
+                                                    {entry.termName && (
+                                                        <span className="ml-1.5 text-[7.5pt] font-normal text-gray-500">
+                                                            · Term {entry.termName}
+                                                        </span>
+                                                    )}
+                                                </p>
+                                                <p className="mt-0.5 text-[7.5pt] text-gray-500">
+                                                    {[entry.lecturerName, entry.facultyName, submittedLabel]
+                                                        .filter(Boolean)
+                                                        .join(' · ')}
+                                                </p>
+                                            </div>
+                                            <div className="flex shrink-0 items-center gap-2">
+                                                {entry.needsImprovement && (
+                                                    <span className="rounded-full border border-amber-300 bg-amber-50 px-2 py-0.5 text-[7pt] font-semibold uppercase tracking-[0.06em] text-amber-800">
+                                                        Needs improvement
+                                                    </span>
+                                                )}
+                                                {entry.overallScore != null && (
+                                                    <span className="text-[8.5pt] font-bold tabular-nums text-gray-900">
+                                                        {entry.overallScore.toFixed(1)}/5
+                                                    </span>
+                                                )}
+                                            </div>
+                                        </div>
+
+                                        {entry.improvementAspects && (
+                                            <div className="mt-2 border-l-2 border-amber-400 pl-2.5">
+                                                <p className="text-[7pt] font-bold uppercase tracking-[0.1em] text-amber-800">
+                                                    What could be improved
+                                                </p>
+                                                <p className="mt-0.5 whitespace-pre-line text-[8.5pt] leading-relaxed text-gray-800">
+                                                    {entry.improvementAspects}
+                                                </p>
+                                            </div>
+                                        )}
+
+                                        {entry.overallComments && (
+                                            <div className="mt-2 border-l-2 border-gray-300 pl-2.5">
+                                                <p className="text-[7pt] font-bold uppercase tracking-[0.1em] text-gray-500">
+                                                    Overall experience
+                                                </p>
+                                                <p className="mt-0.5 whitespace-pre-line text-[8.5pt] leading-relaxed text-gray-800">
+                                                    {entry.overallComments}
+                                                </p>
+                                            </div>
+                                        )}
+                                    </li>
+                                );
+                            })}
+                        </ul>
+                    </div>
+
+                    <Footer>{footer(3)}</Footer>
+                </article>
+            )}
         </>
     );
 }

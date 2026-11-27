@@ -34,6 +34,7 @@ A person's **global role** says what they can *access*. Their **project assignme
 ```
 academic_year ──< term ──< project ──< video
                               │
+                              ├──< project_deliverables  (non-video items: design, decks, photos, copy)
                               ├──< project_assignments   (who worked on it, in what role)
                               ├──< feedback_submission   (one form per project, from the lecturer)
                               └──  lecturers, prodi ──> faculties
@@ -96,12 +97,13 @@ The reports keep them in separate sections for exactly this reason, and `project
 ## 4. The lifecycle of a project
 
 ```
-Requested → Scheduled for Taping → Audio Editing → Video Editing → Review → Done
-                                                                      ↑        │
-                                                            Revision Requested ┘
+Requested → Scheduled for Taping → Video Editing → Review → Done
+                                         ↑                    │
+                                         └─ Revision Requested┘
+  (Parallel track: videos.audio_done — toggled by Sound Engineer; auto-true on Review/Done)
 ```
 
-Those six are the **video** statuses (`VideoEditForm.tsx`). Projects carry a smaller set: `Active` (the common live value), `Done`, `Pending`, `Cancelled`.
+Those five are the sequential **video** statuses (`VideoEditDrawer.tsx` / `VideoList.tsx`), with `Audio Editing` moved into a parallel per-video boolean (`videos.audio_done`, `db_schema_video_audio_done.sql`) so Sound Engineers can track their audio queue without blocking video editors. For `Video Chapel` and `Social Media`, the UI uses a simplified 1-click `Done` toggle (skipping Taping and Review). For `Course Video` projects with an assigned `Instructional Designer`, manual `Done` is gated to the project's ID(s) or an Admin (while lecturer approval via `/feedback/[slug]` always auto-sets `Done`). Projects carry a smaller set: `Active` (the common live value), `Done`, `Pending`, `Cancelled`.
 
 Two words that are **not** synonyms (`AI_README.md` §15):
 
@@ -117,6 +119,8 @@ A video is delivered and *then* sits in review, sometimes for weeks. Using one w
 Both live in `db_schema_ontime_delivery.sql` and are triggers rather than application code **on purpose**: several code paths move a video into Review, and an earlier attempt to stamp it in one server action covered 1 video out of 393.
 
 - **`stamp_video_delivered_at`** sets `delivered_at` on the *first* transition into `Review`. It requires a genuine `OLD.status IS DISTINCT FROM NEW.status` transition, because `updateVideo()` always includes `status` in its SET list and would otherwise invent a delivery date on every unrelated edit. Re-delivery after a revision must not overwrite it.
+- **`stamp_video_completed_at`** (`db_schema_video_completed_at.sql`) sets `videos.completed_at` on the first transition into `Done` (backfilled from `video_feedback_log` `'Approved'`), enabling accurate Activity Period reporting even when editors mark `Done` directly in the edit form.
+- **`stamp_deliverable_dates`** (`db_schema_project_deliverables.sql`) stamps `delivered_at` and `completed_at` on `project_deliverables` transitions.
 - **`log_project_due_date_change`** / **`log_video_due_date_change`** write `due_date_changes`. There is deliberately **no INSERT policy** on that table — rows come only from the `SECURITY DEFINER` triggers.
 
 Videos that reached Review before these triggers existed keep `delivered_at = NULL` **forever**. They are reported as *not tracked*, never as on time. Delivery dates begin from July 2026.
@@ -192,8 +196,8 @@ Everything below exists because it was previously written two or more times and 
 
 | Module | Owns | Symptom when re-implemented |
 |---|---|---|
-| `lib/reports/metrics.ts` | Every reportable figure: completion, punctuality, editor and project-role credit, completeness, satisfaction | Two pages state different numbers for the same thing. Every page (Dashboard, Analytics, Reports, My Projects, Team Workload) now reads from this single module. |
-| `lib/dates.ts` | `parseDbDate`, `formatDate`, `deadlineFor`, `deadlineTone`, `deadlineLabel`, `daysUntil/Since` | Two date formats on one screen (`27/07/2026` vs `27 Jul 2026`), and off-by-one dates from parsing `YYYY-MM-DD` without the `T00:00:00` timezone fix. |
+| `lib/reports/metrics.ts` | Every reportable figure: completion, punctuality (all handed-over videos), Activity Period filtering (`filterProjectsByActivityPeriod`), editor/role/deliverable credit, completeness, satisfaction | Two pages state different numbers for the same thing. Every page (Dashboard, Analytics, Reports, My Projects, Team Workload) now reads from this single module. |
+| `lib/dates.ts` | `parseDbDate`, `formatDate`, `toDateInput`, `deadlineFor`, `projectDeadlineState`, `deadlineTone`, `deadlineLabel`, `daysUntil/Since` | Two date formats on one screen (`27/07/2026` vs `27 Jul 2026`), off-by-one dates, or Dashboard/Workload flagging lecturer-review or 100%-approved courses as team-overdue. |
 | `lib/roles.ts` | `roleTheme`, `groupedProfiles`, `memberOptions` | The role colours drift between pages, and null-role profiles get silently folded into "Admins" instead of "Awaiting a role". |
 | `lib/academic-year.ts` | `getYearScope`, `inActiveYear`, `outOfYearTerm`, `shouldScopeToYear` | Terms matched by year *name* instead of id; out-of-year pills stop rendering. |
 | `lib/nav.ts` | `NAV_ITEMS`, `pageTitle`, `hidesAppChrome` | A page renamed in the sidebar keeps its old name in the mobile header. |

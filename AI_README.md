@@ -253,9 +253,17 @@ Neither is when the team delivered. Measured against `due_date` the lag ranges f
 
 | Column / table | Purpose |
 |---|---|
-| `videos.due_date` (DATE, nullable) | Per-video deadline. **NULL means inherit `projects.due_date`.** Needed because deadlines vary within a project — some classes take weekly deliveries. |
+| `videos.due_date` (DATE, nullable) | Per-video deadline. **NULL means inherit `projects.due_date`.** Needed because deadlines vary within a project — some classes take weekly deliveries. Editable inline on `/projects/[id]` (`VideoList`) and in bulk via `ScheduleDeadlinesModal` (Auto-Stagger, Shift Unfinished, Quick Table). |
 | `videos.delivered_at` (TIMESTAMPTZ, nullable) | First hand-off to the lecturer. Set **once** and never overwritten, so a revision round doesn't reset punctuality. |
-| `due_date_changes` | Every deadline renegotiation (project- and video-level), with old/new date and who changed it. |
+| `videos.completed_at` (TIMESTAMPTZ, nullable) | First transition to `Done` (`db_schema_video_completed_at.sql`, stamped by `trg_stamp_video_completed_at` and backfilled from `video_feedback_log` `'Approved'`). Powers Activity Period credit and weekly completion trends even when an editor marks `Done` directly in the edit form. Undated legacy rows remain NULL (never guessed). |
+| `videos.audio_done` / `audio_done_at` / `is_ai_video` | Parallel per-video audio completion track & AI-video flag (`db_schema_video_audio_done.sql`). `audio_done` is toggled by the Sound Engineer / ID / Admin and auto-set to `TRUE` via trigger whenever a video moves to `Review` or `Done`. `is_ai_video` (or a project with `AI Video Editing` and without `Taping`/`Audio Editing`) skips Taping, excludes the video from Sound Engineer queues, and renders in a separate violet segment in Analytics' runtime chart. |
+| `due_date_changes` | Every deadline renegotiation (project- and video-level), with old/new date and who changed it. Surfaced as `Rescheduled N×` on `/projects/[id]` and on `/analytics`. |
+| `project_deliverables` | Per-item non-video deliverables (`db_schema_project_deliverables.sql`) with their own `deliverable_type`, `assignee_id`, `status` (`Requested|In Progress|Review|Done`), `due_date`, `delivered_at`, and `completed_at`. |
+
+**Deliverable-level lateness & Team-vs-Lecturer separation (`projectDeadlineState` in `src/lib/dates.ts`):**
+- Dashboard, DataTable, Team Workload, My Projects, Project Detail, and Analytics `DeadlineRisk` all share `projectDeadlineState()`.
+- Only **team-owed** items (not `Done` and not `Review`) can mark a project or person overdue. Items already handed over (`Review`) surface as *Waiting on lecturer review*, and courses whose items are 100% approved surface as *Ready to close* (`all_items_done`) rather than overdue or active load.
+- When evaluated for an individual (`forMemberId`), lateness is scoped to that person's own assigned videos/deliverables so teammates are never blamed for someone else's queue.
 
 **Why `delivered_at` is stamped by a DB trigger, not a Server Action.** Multiple code paths move a video into `Review`: `markVideoReadyForReview()`, the `updateVideo()` status dropdown, and the lecturer-facing actions. The previous attempt to record this in one action is why `video_feedback_log` holds exactly **1** `Ready for Review` row against 393 videos — the team followed the workflow, but the common path (the edit form) logged nothing. The trigger `trg_stamp_video_delivered_at` covers every path, including ones added later. **Do not move this logic into application code.**
 
@@ -297,7 +305,7 @@ Rules that were deliberate, not stylistic preference:
 
 - **Median cycle time** (`Delivery & Flow` tiles): `videos.created_at` → the video's latest `Approved` entry in `video_feedback_log`, in calendar days. Median, not mean, because a few very old rows would otherwise drag the average somewhere no real video has been. Videos missing either endpoint are excluded and the sample size is printed on the tile. Note the start point is *when the video was logged in the tracker*, which is not necessarily when work began.
 - **Production pipeline**: videos grouped by `status` in `PIPELINE_STAGES` order. Videos in Pending/Cancelled projects are counted separately as "parked" — folding them into `Requested` would overstate the queue. Unrecognised statuses are appended rather than dropped, so a new enum value can never vanish silently.
-- **Deadline risk**: unfinished, non-parked videos bucketed by `differenceInCalendarDays(deadline, today)` where deadline is `videos.due_date ?? projects.due_date` — the **same rule the on-time table uses**, so the two cards can never disagree. This is a *snapshot of remaining risk* and is unrelated to `delivered_at`; it works on historical rows where punctuality does not.
+- **Deadline risk**: unfinished, non-parked **team-owed** videos (`status NOT IN ('Done', 'Review')`) bucketed by `differenceInCalendarDays(deadline, today)` where deadline is `videos.due_date ?? projects.due_date` — matching Dashboard, Workload, and On-Time rules so videos waiting on lecturer review never inflate overdue counts. This is a *snapshot of remaining team risk* and works on historical rows where `delivered_at` is null.
 - **Busiest editor's share**: the top editor's finished runtime as a percentage of the team's. High is a delivery risk (schedule depends on one person), not a compliment.
 
 ## 13. Academic years and term scoping (added July 2026)
@@ -437,11 +445,17 @@ code (`isActiveStatus`) and as the literal status value stored in the database.
 
 ---
 
-## 16. Reports (`/reports`, added July 2026)
+## 16. Reports (`/reports`, added July 2026; Activity Period & Deliverables added November 2026)
 
-Two printed documents built from the same data, scoped by term. The browser's own print
-dialog turns them into PDFs — no headless Chrome, which would need `@sparticuz/chromium`
-on Vercel and would rasterise text that is worth keeping selectable.
+Two printed documents built from the same data, supporting two explicit scopes (`scope=activity` vs `scope=term`):
+- **By completion date (`scope=activity`)** — **default across `/analytics`, Team report, and Individual sheets**: credits every video delivered (`delivered_at`) or completed (`completed_at` / `Approved` log) within the selected date window (defaulting to the active academic year's `Aug 1 – Jul 31` bounds; `period=all` on Analytics shows all time) **regardless of the parent project's `term_id`**. Solves multi-term carry-over work disappearing from KPI views, while tagging carry-over rows with their original term.
+- **By course term (`scope=term`)** — 1-click toggle on `/analytics` and `/reports`: audits every project assigned to the selected academic terms.
+
+The browser's own print dialog turns them into PDFs — no headless Chrome, which would need `@sparticuz/chromium` on Vercel and would rasterise text that is worth keeping selectable.
+
+On-Time Delivery punctuality is measured on **all handed-over videos** (`delivered_at != null || status IN ('Review', 'Done')`) identically across `/analytics`, `MemberReport`, and `TeamReport`. `MemberReport` also displays a companion **`+N delivered, awaiting lecturer approval`** callout alongside pure `Completed (Approved)` output, and renders **Non-video deliverables** (`deliverableCredit()`) in their own separate section — never summed with video runtime minutes.
+
+Qualitative lecturer feedback (`improvement_aspects`, `overall_experience_comments`, `needs_improvement`) is normalised via `collectFeedbackComments()` in `src/lib/reports/metrics.ts` and surfaced in **Analytics → Quality & Feedback** (`FeedbackCommentsList`) and as **Sheet 4: Lecturer comments** on `TeamReport` whenever written notes or improvement flags exist.
 
 ### The modules
 
@@ -450,7 +464,7 @@ on Vercel and would rasterise text that is worth keeping selectable.
 | `src/lib/reports/metrics.ts` | Every figure either report can state. The single implementation of §8/§9/§11 for reporting. `/analytics` was migrated onto it, so the two can no longer disagree. |
 | `src/app/reports/parts.tsx` | The printed vocabulary: `Masthead`, `Figure`, `SectionRule`, `ProjectBars`, `FacultySplit`, `CoverageRow`, `Rating`. |
 | `src/app/reports/MemberReport.tsx` | One person's sheet. |
-| `src/app/reports/TeamReport.tsx` | Three sheets: delivery, people, quality. The default view. |
+| `src/app/reports/TeamReport.tsx` | Three core sheets (delivery, people, quality) plus Sheet 4 (Lecturer comments) whenever written feedback exists. The default view. |
 
 ### Rules a change here must not break
 

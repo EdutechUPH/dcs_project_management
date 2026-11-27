@@ -28,7 +28,12 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
-import { deadlineLabel, deadlineTone, formatDateShort } from '@/lib/dates';
+import {
+  deadlineLabel,
+  deadlineTone,
+  formatDateShort,
+  type ProjectDeadlineKind,
+} from '@/lib/dates';
 import { getCategoryConfig, type ProjectCategory } from '@/lib/project-categories';
 import { roleTheme } from '@/lib/roles';
 import { cn } from '@/lib/utils';
@@ -47,8 +52,10 @@ export type WorkloadProjectItem = {
   category: ProjectCategory;
   roles: string[];
   subtitle: string | null;
+  deadlineKind: ProjectDeadlineKind;
   effectiveDueDate: string | null;
   daysLeft: number | null;
+  overdueItemCount: number;
   outOfYearTerm: { term: string; direction: 'behind' | 'ahead' } | null;
   totalVideos: number;
   doneVideos: number;
@@ -141,7 +148,7 @@ export default function WorkloadList({
     const q = query.trim().toLowerCase();
     const list = members.filter(m => {
       if (roleFilter !== 'all' && m.role !== roleFilter) return false;
-      if (availableOnly && (!m.isVideoEditor || m.ongoingCount > 0)) return false;
+      if (availableOnly && (!m.isVideoEditor || m.loadTier !== 'available')) return false;
       if (!q) return true;
       if (m.fullName.toLowerCase().includes(q)) return true;
       if (m.defaultSpecialty?.toLowerCase().includes(q)) return true;
@@ -548,21 +555,38 @@ export default function WorkloadList({
 
                                   {/* Deadline & Revision badges */}
                                   <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-[11px]">
-                                    <span
-                                      className={cn(
-                                        'inline-flex items-center gap-1 font-medium',
-                                        tone === 'critical'
-                                          ? 'text-red-600'
-                                          : tone === 'warning'
-                                            ? 'text-amber-700'
-                                            : 'text-slate-500',
-                                      )}
-                                    >
-                                      <Calendar className="h-3 w-3 shrink-0" />
-                                      {proj.effectiveDueDate
-                                        ? `${formatDateShort(proj.effectiveDueDate)} · ${deadlineLabel(proj.daysLeft)}`
-                                        : 'No deadline'}
-                                    </span>
+                                    {proj.deadlineKind === 'all_items_done' ? (
+                                      <span className="inline-flex items-center gap-1 font-semibold text-emerald-700">
+                                        <CheckCircle2 className="h-3 w-3 shrink-0" />
+                                        All videos done · awaiting feedback
+                                      </span>
+                                    ) : proj.deadlineKind === 'waiting_lecturer' ? (
+                                      <span className="inline-flex items-center gap-1 font-semibold text-blue-700">
+                                        <CheckCircle2 className="h-3 w-3 shrink-0" />
+                                        Delivered · waiting on lecturer
+                                      </span>
+                                    ) : (
+                                      <span
+                                        className={cn(
+                                          'inline-flex items-center gap-1 font-medium',
+                                          tone === 'critical'
+                                            ? 'text-red-600'
+                                            : tone === 'warning'
+                                              ? 'text-amber-700'
+                                              : 'text-slate-500',
+                                        )}
+                                      >
+                                        <Calendar className="h-3 w-3 shrink-0" />
+                                        {proj.effectiveDueDate
+                                          ? `${formatDateShort(proj.effectiveDueDate)} · ${deadlineLabel(proj.daysLeft)}${
+                                              proj.deadlineKind === 'team_overdue' &&
+                                              proj.overdueItemCount > 1
+                                                ? ` (${proj.overdueItemCount} late)`
+                                                : ''
+                                            }`
+                                          : 'No deadline'}
+                                      </span>
+                                    )}
 
                                     <div className="flex items-center gap-1.5">
                                       {proj.revisionCount > 0 && (

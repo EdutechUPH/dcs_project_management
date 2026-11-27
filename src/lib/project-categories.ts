@@ -445,3 +445,27 @@ export const DEFAULT_UNIVERSITY_UNITS: readonly string[] = [
   'Registrar Office',
   'Student Affairs',
 ];
+
+/**
+ * True when a project's services indicate every video is AI-produced (AI Video Editing
+ * selected, and neither Taping nor Audio Editing selected).
+ */
+export function isProjectAiOnly(workScope: string[] | null | undefined): boolean {
+  if (!workScope || workScope.length === 0) return false;
+  return (
+    workScope.includes('AI Video Editing') &&
+    !workScope.includes('Taping') &&
+    !workScope.includes('Audio Editing')
+  );
+}
+
+/**
+ * True when a single video is AI-produced — either toggled per-video (`videos.is_ai_video`)
+ * or inherited from an AI-only project. AI videos skip Taping and Sound Engineer queues.
+ */
+export function isVideoAi(
+  video: { is_ai_video?: boolean | null } | null | undefined,
+  workScope: string[] | null | undefined,
+): boolean {
+  return Boolean(video?.is_ai_video) || isProjectAiOnly(workScope);
+}

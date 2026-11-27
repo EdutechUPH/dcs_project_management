@@ -11,8 +11,10 @@ type KeyMetricsProps = { data: KeyMetricsData | null };
 export default function KeyMetrics({ data }: KeyMetricsProps) {
   if (!data) return null;
 
+  // Exact fractional minutes — matches `formatMinutes()` rounding on Team Performance & Reports
+  // (previously `Math.floor(seconds / 60)` caused a 1-minute drift between Tab 1 and Tab 2).
   const totalMinutes =
-    (data.total_duration_minutes || 0) + Math.floor((data.total_duration_seconds || 0) / 60);
+    (data.total_duration_minutes || 0) + (data.total_duration_seconds || 0) / 60;
   const avgLength =
     data.total_videos_completed > 0 ? totalMinutes / data.total_videos_completed : 0;
 
@@ -76,7 +78,7 @@ export default function KeyMetrics({ data }: KeyMetricsProps) {
 
       <StatTile
         label="Avg. satisfaction"
-        value={satisfaction == null ? "—" : satisfaction.toFixed(1)}
+        value={satisfaction == null ? "—" : satisfaction.toFixed(2)}
         unit={satisfaction == null ? undefined : "/5"}
         tone={satisfactionTone}
         icon={<Star className="h-4 w-4" />}
@@ -90,8 +92,8 @@ export default function KeyMetrics({ data }: KeyMetricsProps) {
                 : STATUS.critical
         }
         meter={satisfaction == null ? null : (satisfaction / 5) * 100}
-        hint="Out of 5"
-        note="The final-product rating from the feedback form, which a lecturer submits once per finished project. It is project-level, so it cannot be broken down per video."
+        hint="Across all 5 feedback categories"
+        note="Mean across all five lecturer feedback categories (Pre-production, Communication, Quality, Timeliness, and Final product), matching the dashed mean line on Quality & Feedback and the Team Report."
       />
     </div>
   );
