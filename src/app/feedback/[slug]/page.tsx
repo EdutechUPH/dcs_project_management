@@ -6,7 +6,11 @@ import { type Project } from '@/lib/types';
 
 export const revalidate = 0; // Ensure fresh data for approval status
 
-export default async function FeedbackPage({ params }: { params: { slug: string } }) {
+export default async function FeedbackPage({
+  params,
+}: {
+  params: Promise<{ slug: string }>;
+}) {
   const supabase = await createClient();
   // Await params if it's a promise (Next.js 15+), though in 14 it's an object. 
   // Good practice to be safe or just log it.

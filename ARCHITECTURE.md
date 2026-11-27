@@ -157,8 +157,8 @@ src/
 │   │                          the dashboard: triage + the project table
 │   ├── analytics/            charts and trends (17 files) — exploration, not documents
 │   ├── reports/              printable A4 documents: per-member and team
-│   ├── my-projects/          one person's work                    ← not yet rebuilt
-│   ├── workload/             capacity planning                    ← not yet rebuilt
+│   ├── my-projects/          personal queue + Admin view-as switcher (rebuilt on shared layer)
+│   ├── workload/             capacity planning + available staff board (rebuilt on shared layer)
 │   ├── projects/
 │   │   ├── [id]/             the main working screen (rebuilt on shared form primitives)
 │   │   ├── new/              adaptive intake form (category + services + smart roles)
@@ -192,7 +192,7 @@ Everything below exists because it was previously written two or more times and 
 
 | Module | Owns | Symptom when re-implemented |
 |---|---|---|
-| `lib/reports/metrics.ts` | Every reportable figure: completion, punctuality, editor and project-role credit, completeness, satisfaction | Two pages state different numbers for the same thing. `/workload` currently does exactly this — it cannot evaluate the feedback half of the completion rule, so it treats projects the dashboard calls finished as live work. |
+| `lib/reports/metrics.ts` | Every reportable figure: completion, punctuality, editor and project-role credit, completeness, satisfaction | Two pages state different numbers for the same thing. Every page (Dashboard, Analytics, Reports, My Projects, Team Workload) now reads from this single module. |
 | `lib/dates.ts` | `parseDbDate`, `formatDate`, `deadlineFor`, `deadlineTone`, `deadlineLabel`, `daysUntil/Since` | Two date formats on one screen (`27/07/2026` vs `27 Jul 2026`), and off-by-one dates from parsing `YYYY-MM-DD` without the `T00:00:00` timezone fix. |
 | `lib/roles.ts` | `roleTheme`, `groupedProfiles`, `memberOptions` | The role colours drift between pages, and null-role profiles get silently folded into "Admins" instead of "Awaiting a role". |
 | `lib/academic-year.ts` | `getYearScope`, `inActiveYear`, `outOfYearTerm`, `shouldScopeToYear` | Terms matched by year *name* instead of id; out-of-year pills stop rendering. |
@@ -292,11 +292,11 @@ Content that overflows a sheet is **paginated explicitly** rather than left to f
 
 *Last verified against the code: 27 November 2026.*
 
-Five areas are now built on the shared layer (`/`, `/analytics`, `/reports`, `/projects/new` + `/projects/[id]`, and `/admin`). Two remain (`/my-projects`, `/workload`).
+All seven core areas are now built on the shared layer (`/`, `/analytics`, `/reports`, `/projects/new` + `/projects/[id]`, `/admin`, `/my-projects`, and `/workload`).
 
-**`/my-projects`** — finds work through `project_assignments` **only**, contradicting §3 above. A per-video editor override on a project the person is not assigned to never appears on their own page, so their "My Projects" and their own report disagree about what they worked on. Overrides happen occasionally, not daily. Also: no filters, no search, no pagination, no year scope (so `OutOfYearPill` is permanently dead there), and it carries a private copy of the completion rule.
+**`/my-projects`** — rebuilt on `lib/reports/metrics.ts`, `lib/dates.ts`, `lib/academic-year.ts`, and `lib/roles.ts`. Finds work through BOTH `project_assignments` and per-video `videos.main_editor_id` overrides (§3 / §8), scopes Completed projects to the active year while keeping unfinished work visible with `OutOfYearPill`, highlights revision requests and urgent deadlines, and includes a server-enforced Admin-only `?as=<profileId>` View-As switcher.
 
-**`/workload`** — drops everyone with no ongoing projects, so the one question it exists to answer ("who has room?") is unanswerable. `feedback_submission` is absent from its query, so it cannot apply the completion rule and genuinely disagrees with the dashboard. Private role-colour map, two private date implementations, and a project with zero videos is permanently "ongoing".
+**`/workload`** — rebuilt on the shared layer. Shows all active staff including Available (0-project) members, applies `isProjectOngoing` (including feedback completion), counts remaining unfinished videos separated into direct editing vs. project-role load, uses real deadlines (`deadlineFor` + `deadlineTone`), supports sorting (`Lightest load first` / `Heaviest load first` / `A–Z`), role filtering, and direct links to `/reports?member=<id>` (and `/my-projects?as=<id>` for Admins).
 
 **`/projects/[id]`** — rebuilt on the shared form primitives (`components/projects/FormPrimitives.tsx`), `lib/dates.ts`, `lib/reports/metrics.ts`, and `StatusBadge`, with a top hero status/progress/deadline strip, compact details card, and per-video editor/effective-deadline/`delivered_at` display. Remaining debt: always links back to `/` regardless of where you came from, and `due_date_changes` rows are written on reschedule but not yet displayed in the UI.
 

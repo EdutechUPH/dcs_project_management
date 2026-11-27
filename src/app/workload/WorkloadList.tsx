@@ -1,183 +1,641 @@
 // src/app/workload/WorkloadList.tsx
 'use client';
 
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import Link from 'next/link';
-import { ChevronDown, ChevronRight, Calendar, Timer } from 'lucide-react';
+import {
+  AlertCircle,
+  ArrowUpRight,
+  Calendar,
+  CheckCircle2,
+  ChevronDown,
+  ChevronRight,
+  Eye,
+  FileBarChart2,
+  Film,
+  Search,
+  Sparkles,
+  Users,
+  X,
+} from 'lucide-react';
 import { OutOfYearPill } from '@/components/insight/OutOfYearPill';
 import { StatusBadge } from '@/components/insight/StatusBadge';
-import React from 'react';
-import { type WorkloadProfile, type Video } from '@/lib/types';
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Badge } from "@/components/ui/badge";
-import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
-import { Button } from "@/components/ui/button";
+import { FIELD_INPUT_CLASS } from '@/components/projects/FormPrimitives';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select';
+import { deadlineLabel, deadlineTone, formatDateShort } from '@/lib/dates';
+import { getCategoryConfig, type ProjectCategory } from '@/lib/project-categories';
+import { roleTheme } from '@/lib/roles';
+import { cn } from '@/lib/utils';
+
+export type WorkloadVideoSummary = {
+  id: number;
+  title: string;
+  status: string;
+  isMine: boolean;
+  hasRevision: boolean;
+};
+
+export type WorkloadProjectItem = {
+  projectId: number;
+  courseName: string;
+  category: ProjectCategory;
+  roles: string[];
+  subtitle: string | null;
+  effectiveDueDate: string | null;
+  daysLeft: number | null;
+  outOfYearTerm: { term: string; direction: 'behind' | 'ahead' } | null;
+  totalVideos: number;
+  doneVideos: number;
+  remainingVideos: number;
+  myEditedRemaining: number;
+  myEditedTotal: number;
+  revisionCount: number;
+  reviewCount: number;
+  videos: WorkloadVideoSummary[];
+};
+
+export type WorkloadMember = {
+  id: string;
+  fullName: string;
+  role: string;
+  defaultSpecialty: string | null;
+  isVideoEditor: boolean;
+  loadTier: 'available' | 'active' | 'heavy';
+  loadScore: number;
+  ongoingCount: number;
+  editorRemainingVideos: number;
+  supportRemainingVideos: number;
+  totalRemainingVideos: number;
+  revisionVideos: number;
+  reviewVideos: number;
+  overdueProjects: number;
+  projects: WorkloadProjectItem[];
+};
+
+type RoleFilter = 'all' | 'Digital Content Specialist' | 'Instructional Designer' | 'Admin';
+type SortMode = 'lightest' | 'heaviest' | 'alpha';
 
 function getInitials(name: string) {
   return name
-    .split(' ')
+    .trim()
+    .split(/\s+/)
+    .slice(0, 2)
     .map(word => word[0])
     .join('')
-    .toUpperCase()
-    .slice(0, 2);
+    .toUpperCase();
 }
 
-export default function WorkloadList({ workloadData }: { workloadData: WorkloadProfile[] }) {
-  const [expandedProjects, setExpandedProjects] = useState<number[]>([]);
+export default function WorkloadList({
+  members,
+  scopeName,
+  isAdmin = false,
+}: {
+  members: WorkloadMember[];
+  scopeName: string;
+  isAdmin?: boolean;
+}) {
+  const [roleFilter, setRoleFilter] = useState<RoleFilter>('all');
+  const [availableOnly, setAvailableOnly] = useState(false);
+  const [sortMode, setSortMode] = useState<SortMode>('lightest');
+  const [query, setQuery] = useState('');
+  const [expandedKeys, setExpandedKeys] = useState<Set<string>>(() => new Set());
 
-  const toggleProject = (projectId: number) => {
-    setExpandedProjects(prev =>
-      prev.includes(projectId)
-        ? prev.filter(id => id !== projectId)
-        : [...prev, projectId]
+  const toggleExpand = (key: string) => {
+    setExpandedKeys(prev => {
+      const next = new Set(prev);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
+    });
+  };
+
+  const roleTabs: { id: RoleFilter; label: string; count: number }[] = useMemo(
+    () => [
+      { id: 'all', label: 'All Staff', count: members.length },
+      {
+        id: 'Digital Content Specialist',
+        label: 'DCS',
+        count: members.filter(m => m.role === 'Digital Content Specialist').length,
+      },
+      {
+        id: 'Instructional Designer',
+        label: 'Instructional Designers',
+        count: members.filter(m => m.role === 'Instructional Designer').length,
+      },
+      {
+        id: 'Admin',
+        label: 'Admins',
+        count: members.filter(m => m.role === 'Admin').length,
+      },
+    ],
+    [members],
+  );
+
+  const filteredAndSorted = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    const list = members.filter(m => {
+      if (roleFilter !== 'all' && m.role !== roleFilter) return false;
+      if (availableOnly && (!m.isVideoEditor || m.ongoingCount > 0)) return false;
+      if (!q) return true;
+      if (m.fullName.toLowerCase().includes(q)) return true;
+      if (m.defaultSpecialty?.toLowerCase().includes(q)) return true;
+      if (
+        m.projects.some(
+          p =>
+            p.courseName.toLowerCase().includes(q) ||
+            p.roles.some(r => r.toLowerCase().includes(q)) ||
+            p.subtitle?.toLowerCase().includes(q),
+        )
+      ) {
+        return true;
+      }
+      return false;
+    });
+
+    return [...list].sort((a, b) => {
+      if (sortMode === 'lightest') {
+        return a.loadScore - b.loadScore || a.fullName.localeCompare(b.fullName);
+      }
+      if (sortMode === 'heaviest') {
+        return b.loadScore - a.loadScore || a.fullName.localeCompare(b.fullName);
+      }
+      return a.fullName.localeCompare(b.fullName);
+    });
+  }, [members, roleFilter, availableOnly, query, sortMode]);
+
+  const sections = useMemo(() => {
+    if (roleFilter !== 'all') {
+      return [{ label: roleFilter === 'Admin' ? 'Admins' : `${roleFilter}s`, items: filteredAndSorted }];
+    }
+    const groups = [
+      {
+        label: 'Digital Content Specialists',
+        items: filteredAndSorted.filter(m => m.role === 'Digital Content Specialist'),
+      },
+      {
+        label: 'Instructional Designers',
+        items: filteredAndSorted.filter(m => m.role === 'Instructional Designer'),
+      },
+      {
+        label: 'Admins',
+        items: filteredAndSorted.filter(
+          m => m.role !== 'Digital Content Specialist' && m.role !== 'Instructional Designer',
+        ),
+      },
+    ];
+    return groups.filter(g => g.items.length > 0);
+  }, [filteredAndSorted, roleFilter]);
+
+  const tierPill = (member: WorkloadMember) => {
+    if (member.loadTier === 'available') {
+      if (!member.isVideoEditor) {
+        return (
+          <span className="inline-flex items-center rounded-full border border-slate-200 bg-slate-100 px-2.5 py-0.5 text-[11px] font-semibold text-slate-600">
+            0 Ongoing
+          </span>
+        );
+      }
+      return (
+        <span className="inline-flex items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-700">
+          <CheckCircle2 className="h-3 w-3" />
+          Available
+        </span>
+      );
+    }
+    if (member.loadTier === 'heavy') {
+      return (
+        <span className="inline-flex items-center gap-1 rounded-full border border-amber-300 bg-amber-50 px-2.5 py-0.5 text-[11px] font-semibold text-amber-800">
+          <AlertCircle className="h-3 w-3" />
+          Heavy Load
+        </span>
+      );
+    }
+    return (
+      <span className="inline-flex items-center rounded-full border border-[var(--brand-border)] bg-[var(--brand-soft)] px-2.5 py-0.5 text-[11px] font-semibold text-[color:var(--brand-ink)]">
+        Active
+      </span>
     );
   };
 
-  const calculateDaysRunning = (dateString: string) => {
-    if (!dateString) return 0;
-    const assignedDate = new Date(dateString);
-    const today = new Date();
-    const differenceInTime = today.getTime() - assignedDate.getTime();
-    const differenceInDays = Math.floor(differenceInTime / (1000 * 3600 * 24));
-    return differenceInDays;
-  };
+  return (
+    <div className="space-y-6">
+      {/* Toolbar */}
+      <div className="flex flex-col gap-3 rounded-2xl border border-slate-300/80 bg-white p-4 shadow-sm lg:flex-row lg:items-center lg:justify-between">
+        <div className="flex flex-wrap items-center gap-1.5">
+          {roleTabs.map(tab => {
+            const active = roleFilter === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => setRoleFilter(tab.id)}
+                className={cn(
+                  'inline-flex cursor-pointer items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-semibold transition-all',
+                  active
+                    ? 'border-[var(--brand)] bg-[var(--brand-soft)] text-[color:var(--brand-ink)] shadow-2xs'
+                    : 'border-slate-200 bg-white text-slate-600 hover:border-slate-300 hover:text-slate-900',
+                )}
+              >
+                <span>{tab.label}</span>
+                <span
+                  className={cn(
+                    'rounded-full px-1.5 py-0.5 text-[10px] font-bold tabular-nums leading-none',
+                    active ? 'bg-white text-[color:var(--brand-ink)]' : 'bg-slate-100 text-slate-600',
+                  )}
+                >
+                  {tab.count}
+                </span>
+              </button>
+            );
+          })}
 
-  const dcsProfiles = workloadData.filter(p => p.role === 'Digital Content Specialist');
-  const idProfiles = workloadData.filter(p => p.role === 'Instructional Designer');
-  const otherProfiles = workloadData.filter(p => p.role !== 'Digital Content Specialist' && p.role !== 'Instructional Designer');
+          <button
+            type="button"
+            onClick={() => setAvailableOnly(prev => !prev)}
+            aria-pressed={availableOnly}
+            className={cn(
+              'inline-flex cursor-pointer items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-semibold transition-all',
+              availableOnly
+                ? 'border-emerald-500 bg-emerald-50 text-emerald-800 shadow-2xs'
+                : 'border-slate-200 bg-white text-slate-600 hover:border-emerald-300 hover:text-emerald-700',
+            )}
+          >
+            <CheckCircle2 className="h-3.5 w-3.5" />
+            Available editors
+          </button>
+        </div>
 
-  const renderProfiles = (profiles: WorkloadProfile[], color: 'blue' | 'purple' | 'yellow') => {
-    const theme = {
-      blue: { bg: 'bg-blue-50/30', border: 'border-blue-100', headerBg: 'bg-blue-50/80', text: 'text-blue-900', avatar: 'bg-blue-200 text-blue-700' },
-      purple: { bg: 'bg-purple-50/30', border: 'border-purple-100', headerBg: 'bg-purple-50/80', text: 'text-purple-900', avatar: 'bg-purple-200 text-purple-700' },
-      yellow: { bg: 'bg-yellow-50/30', border: 'border-yellow-100', headerBg: 'bg-yellow-50/80', text: 'text-yellow-900', avatar: 'bg-yellow-200 text-yellow-700' }
-    }[color];
+        <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center">
+          <div className="relative sm:w-64">
+            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+            <input
+              type="text"
+              value={query}
+              onChange={e => setQuery(e.target.value)}
+              placeholder="Search person or project…"
+              className={cn(FIELD_INPUT_CLASS, 'h-9 py-1.5 pl-9 pr-8 text-sm')}
+            />
+            {query && (
+              <button
+                type="button"
+                onClick={() => setQuery('')}
+                aria-label="Clear search"
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded p-0.5 text-slate-400 hover:text-slate-700"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            )}
+          </div>
 
-    return (
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 mt-4">
-        {profiles.map(profile => {
-          const totalVideos = profile.ongoing_projects.reduce((acc, item) => acc + item.projects.videos.length, 0);
-          return (
-            <Card key={profile.id} className={`h-full flex flex-col shadow-sm hover:shadow-md transition-shadow ${theme.border} overflow-hidden`}>
-              <CardHeader className={`flex flex-row items-center gap-4 space-y-0 pb-4 ${theme.headerBg} border-b ${theme.border}`}>
-                <Avatar className="h-10 w-10 ring-2 ring-white/50">
-                  <AvatarFallback className={`${theme.avatar} font-semibold`}>{getInitials(profile.full_name)}</AvatarFallback>
-                </Avatar>
-                <div className="flex flex-col">
-                  <CardTitle className={`text-base font-semibold ${theme.text}`}>{profile.full_name}</CardTitle>
-                  <div className={`text-xs ${theme.text} opacity-80`}>{profile.role}</div>
-                </div>
-              </CardHeader>
-              <CardContent className={`flex-grow space-y-4 pt-4 ${theme.bg}`}>
-                <div className={`text-sm font-medium bg-white/60 p-2 rounded-md text-center shadow-sm border border-white/40 ${theme.text}`}>
-                  {profile.ongoing_projects.length} Ongoing project(s) • {totalVideos} Video(s)
-                </div>
+          <Select value={sortMode} onValueChange={v => setSortMode(v as SortMode)}>
+            <SelectTrigger aria-label="Sort team members" className="h-9 w-full bg-white text-xs font-semibold sm:w-[175px]">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent align="end">
+              <SelectItem value="lightest">Lightest load first</SelectItem>
+              <SelectItem value="heaviest">Heaviest load first</SelectItem>
+              <SelectItem value="alpha">Name (A–Z)</SelectItem>
+            </SelectContent>
+          </Select>
+        </div>
+      </div>
 
-              <div className="space-y-2">
-                {profile.ongoing_projects.map((assignment) => {
-                  const project = assignment.projects;
-                  const isExpanded = expandedProjects.includes(project.id);
-                  const doneCount = project.videos.filter((v: Video) => v.status === 'Done').length;
-                  const totalCount = project.videos.length;
-                  const daysRunning = calculateDaysRunning(assignment.assigned_at);
+      {/* Member Sections */}
+      {sections.length === 0 ? (
+        <div className="rounded-2xl border-2 border-dashed border-slate-300/80 bg-white px-6 py-12 text-center">
+          <Users className="mx-auto h-7 w-7 text-slate-300" />
+          <p className="mt-2 text-sm font-semibold text-slate-700">
+            No team members match your filter
+          </p>
+          <p className="mt-1 text-xs text-slate-500">
+            Try clearing the search or switching filters (current scope: {scopeName}).
+          </p>
+        </div>
+      ) : (
+        <div className="space-y-8">
+          {sections.map(section => (
+            <section key={section.label} className="space-y-4">
+              <div className="flex items-center gap-2.5">
+                <h2 className="text-lg font-bold tracking-tight text-slate-900">
+                  {section.label}
+                </h2>
+                <span className="rounded-full border border-slate-200 bg-white px-2.5 py-0.5 text-xs font-semibold tabular-nums text-slate-600 shadow-2xs">
+                  {section.items.length}
+                </span>
+              </div>
 
+              <div className="grid grid-cols-1 gap-5 md:grid-cols-2 xl:grid-cols-3">
+                {section.items.map(member => {
+                  const theme = roleTheme(member.role);
                   return (
-                    <div key={assignment.assignment_id} className="border rounded-md transition-colors hover:bg-gray-50/50">
-                      <div
-                        className="p-3 cursor-pointer select-none"
-                        onClick={() => toggleProject(project.id)}
-                      >
-                        <div className="flex justify-between items-start gap-2">
-                          <div className="flex-1 space-y-1">
-                            <p className="font-semibold text-sm leading-tight text-gray-800">{project.course_name}</p>
-                            <p className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
-                              <span>as {assignment.role}</span>
-                              {/* Whoever is balancing the team needs to see whether this
-                                  person's load is work slipping from a past term or a head
-                                  start on a future one — the two call for opposite responses. */}
-                              {project.outOfYearTerm && <OutOfYearPill value={project.outOfYearTerm} />}
-                            </p>
-
-                            <div className="flex items-center gap-3 text-[10px] text-muted-foreground pt-1">
-                              <div className="flex items-center gap-1 bg-gray-100 px-1.5 py-0.5 rounded">
-                                <Calendar size={10} />
-                                {new Date(assignment.assigned_at).toLocaleDateString('en-GB')}
-                              </div>
-                              <div className={`flex items-center gap-1 px-1.5 py-0.5 rounded ${daysRunning > 14 ? 'bg-red-50 text-red-600' : 'bg-gray-100'}`}>
-                                <Timer size={10} />
-                                {daysRunning}d ({Math.round(daysRunning / 7)}w)
-                              </div>
+                    <article
+                      key={member.id}
+                      className="flex flex-col overflow-hidden rounded-2xl border border-slate-300/80 bg-white shadow-sm transition-shadow hover:shadow-md"
+                    >
+                      {/* Person Header */}
+                      <div className="flex items-start justify-between gap-3 border-b border-slate-200/80 bg-slate-50/75 px-5 py-4">
+                        <div className="flex min-w-0 items-center gap-3">
+                          <span
+                            className={cn(
+                              'flex h-10 w-10 shrink-0 items-center justify-center rounded-full border text-sm font-bold',
+                              theme.headingClass,
+                            )}
+                          >
+                            {getInitials(member.fullName)}
+                          </span>
+                          <div className="min-w-0">
+                            <h3 className="truncate text-[15px] font-semibold text-slate-900">
+                              {member.fullName}
+                            </h3>
+                            <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-xs text-slate-500">
+                              <span>{member.role}</span>
+                              {member.defaultSpecialty && (
+                                <span className="inline-flex items-center gap-0.5 rounded bg-slate-200/70 px-1.5 py-0.25 text-[10px] font-medium text-slate-700">
+                                  <Sparkles className="h-2.5 w-2.5" />
+                                  {member.defaultSpecialty}
+                                </span>
+                              )}
                             </div>
                           </div>
+                        </div>
 
-                          <div className="flex flex-col items-end gap-2">
-                            <Badge variant="secondary" className="text-[10px] h-5 px-1.5 font-normal">
-                              {doneCount}/{totalCount} Done
-                            </Badge>
-                            {isExpanded ? <ChevronDown size={14} className="text-gray-400" /> : <ChevronRight size={14} className="text-gray-400" />}
+                        <div className="flex shrink-0 flex-col items-end gap-1.5">
+                          {tierPill(member)}
+                          <div className="flex items-center gap-2.5 text-[11px] font-semibold text-slate-500">
+                            {isAdmin && (
+                              <Link
+                                href={`/my-projects?as=${member.id}`}
+                                className="inline-flex items-center gap-1 transition-colors hover:text-[color:var(--brand)]"
+                              >
+                                <Eye className="h-3 w-3" />
+                                Queue
+                              </Link>
+                            )}
+                            <Link
+                              href={`/reports?member=${member.id}`}
+                              className="inline-flex items-center gap-1 transition-colors hover:text-[color:var(--brand)]"
+                            >
+                              <FileBarChart2 className="h-3 w-3" />
+                              Report
+                            </Link>
                           </div>
                         </div>
                       </div>
 
-                      {isExpanded && (
-                        <div className="px-3 pb-3 pt-0 border-t bg-gray-50/30">
-                          <div className="mt-2 space-y-2">
-                            {project.videos.map((video: Video) => (
-                              <div key={video.id} className="flex justify-between items-start text-xs gap-2">
-                                <span className="text-gray-600 truncate leading-relaxed" title={video.title}>- {video.title}</span>
-                                <StatusBadge status={video.status} className="shrink-0 text-[10px]" />
-                              </div>
-                            ))}
-                          </div>
-                          <div className="text-right mt-3">
-                            <Button variant="link" size="sm" className="h-auto p-0 text-xs text-blue-600" asChild>
-                              <Link href={`/projects/${project.id}`}>
-                                View Project Details →
-                              </Link>
-                            </Button>
-                          </div>
+                      {/* Load Breakdown Strip */}
+                      <div className="grid grid-cols-3 divide-x divide-slate-200/80 border-b border-slate-200/80 bg-white text-center">
+                        <div className="px-3 py-2.5">
+                          <p className="text-base font-bold tabular-nums text-slate-900">
+                            {member.ongoingCount}
+                          </p>
+                          <p className="text-[11px] font-medium text-slate-500">
+                            {member.ongoingCount === 1 ? 'Project' : 'Projects'}
+                          </p>
                         </div>
-                      )}
-                    </div>
+                        <div className="px-3 py-2.5">
+                          <p className="text-base font-bold tabular-nums text-slate-900">
+                            {member.editorRemainingVideos > 0
+                              ? member.editorRemainingVideos
+                              : member.totalRemainingVideos}
+                          </p>
+                          <p className="text-[11px] font-medium text-slate-500">
+                            {member.editorRemainingVideos > 0 ? 'Editing left' : 'Videos left'}
+                          </p>
+                        </div>
+                        <div className="px-3 py-2.5">
+                          <p
+                            className={cn(
+                              'text-base font-bold tabular-nums',
+                              member.revisionVideos > 0
+                                ? 'text-amber-700'
+                                : member.overdueProjects > 0
+                                  ? 'text-red-600'
+                                  : 'text-slate-900',
+                            )}
+                          >
+                            {member.revisionVideos > 0
+                              ? member.revisionVideos
+                              : member.overdueProjects}
+                          </p>
+                          <p className="text-[11px] font-medium text-slate-500">
+                            {member.revisionVideos > 0 ? 'Revisions' : 'Overdue'}
+                          </p>
+                        </div>
+                      </div>
+
+                      {/* Ongoing Projects List */}
+                      <div className="flex-1 space-y-2.5 bg-slate-50/40 p-4">
+                        {member.projects.length === 0 ? (
+                          <div
+                            className={cn(
+                              'flex h-full min-h-[112px] flex-col items-center justify-center rounded-xl border border-dashed px-4 py-6 text-center',
+                              member.isVideoEditor
+                                ? 'border-emerald-200 bg-emerald-50/40'
+                                : 'border-slate-200 bg-white/70',
+                            )}
+                          >
+                            {member.isVideoEditor ? (
+                              <>
+                                <CheckCircle2 className="h-5 w-5 text-emerald-600" />
+                                <p className="mt-1.5 text-sm font-semibold text-emerald-900">
+                                  Available for video editing
+                                </p>
+                                <p className="mt-0.5 text-xs text-emerald-700/80">
+                                  0 ongoing projects in this scope
+                                </p>
+                              </>
+                            ) : (
+                              <>
+                                <p className="text-sm font-semibold text-slate-700">
+                                  No ongoing projects
+                                </p>
+                                <p className="mt-0.5 text-xs text-slate-500">
+                                  0 active assignments in this scope
+                                </p>
+                              </>
+                            )}
+                          </div>
+                        ) : (
+                          member.projects.map(proj => {
+                            const key = `${member.id}-${proj.projectId}`;
+                            const isExpanded = expandedKeys.has(key);
+                            const catCfg = getCategoryConfig(proj.category);
+                            const tone = deadlineTone(proj.daysLeft);
+                            const pct =
+                              proj.totalVideos > 0
+                                ? Math.round((proj.doneVideos / proj.totalVideos) * 100)
+                                : 0;
+
+                            return (
+                              <div
+                                key={key}
+                                className="overflow-hidden rounded-xl border border-slate-200/90 bg-white transition-colors hover:border-slate-300"
+                              >
+                                <div
+                                  role="button"
+                                  tabIndex={0}
+                                  onClick={() => toggleExpand(key)}
+                                  onKeyDown={e => {
+                                    if (e.key === 'Enter' || e.key === ' ') {
+                                      e.preventDefault();
+                                      toggleExpand(key);
+                                    }
+                                  }}
+                                  className="cursor-pointer p-3"
+                                >
+                                  <div className="flex items-start justify-between gap-2">
+                                    <div className="min-w-0 flex-1">
+                                      <div className="flex items-center gap-1.5">
+                                        <span
+                                          className={cn(
+                                            'h-2 w-2 shrink-0 rounded-full',
+                                            catCfg.dotClass,
+                                          )}
+                                          title={catCfg.label}
+                                          aria-hidden
+                                        />
+                                        <p className="truncate text-sm font-semibold text-slate-900">
+                                          {proj.courseName}
+                                        </p>
+                                      </div>
+
+                                      <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[11px] text-slate-500">
+                                        <span>as {proj.roles.join(' · ')}</span>
+                                        {proj.outOfYearTerm && (
+                                          <OutOfYearPill value={proj.outOfYearTerm} />
+                                        )}
+                                      </div>
+                                    </div>
+
+                                    <div className="flex shrink-0 items-center gap-1.5">
+                                      {proj.totalVideos > 0 ? (
+                                        <span className="rounded-md border border-slate-200 bg-slate-50 px-1.5 py-0.5 text-[11px] font-semibold tabular-nums text-slate-700">
+                                          {proj.doneVideos}/{proj.totalVideos}
+                                        </span>
+                                      ) : (
+                                        <span
+                                          className={cn(
+                                            'rounded-md border px-1.5 py-0.5 text-[10px] font-semibold',
+                                            catCfg.badgeClass,
+                                          )}
+                                        >
+                                          {catCfg.shortLabel}
+                                        </span>
+                                      )}
+                                      {isExpanded ? (
+                                        <ChevronDown className="h-4 w-4 text-slate-400" />
+                                      ) : (
+                                        <ChevronRight className="h-4 w-4 text-slate-400" />
+                                      )}
+                                    </div>
+                                  </div>
+
+                                  {/* Mini Progress Bar (for video projects) */}
+                                  {proj.totalVideos > 0 && (
+                                    <div className="mt-2.5 h-1.5 w-full overflow-hidden rounded-full bg-slate-100">
+                                      <div
+                                        className="h-full rounded-full bg-[var(--brand)] transition-all"
+                                        style={{ width: `${pct}%` }}
+                                      />
+                                    </div>
+                                  )}
+
+                                  {/* Deadline & Revision badges */}
+                                  <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                                    <span
+                                      className={cn(
+                                        'inline-flex items-center gap-1 font-medium',
+                                        tone === 'critical'
+                                          ? 'text-red-600'
+                                          : tone === 'warning'
+                                            ? 'text-amber-700'
+                                            : 'text-slate-500',
+                                      )}
+                                    >
+                                      <Calendar className="h-3 w-3 shrink-0" />
+                                      {proj.effectiveDueDate
+                                        ? `${formatDateShort(proj.effectiveDueDate)} · ${deadlineLabel(proj.daysLeft)}`
+                                        : 'No deadline'}
+                                    </span>
+
+                                    <div className="flex items-center gap-1.5">
+                                      {proj.revisionCount > 0 && (
+                                        <span className="rounded-full bg-amber-100 px-1.5 py-0.5 text-[10px] font-semibold text-amber-800">
+                                          {proj.revisionCount} rev
+                                        </span>
+                                      )}
+                                      {proj.reviewCount > 0 && (
+                                        <span className="rounded-full bg-blue-50 px-1.5 py-0.5 text-[10px] font-semibold text-blue-700">
+                                          {proj.reviewCount} review
+                                        </span>
+                                      )}
+                                    </div>
+                                  </div>
+                                </div>
+
+                                {/* Expanded Video Checklist */}
+                                {isExpanded && (
+                                  <div className="border-t border-slate-100 bg-slate-50/70 px-3 py-2.5">
+                                    {proj.videos.length > 0 ? (
+                                      <ul className="space-y-1.5">
+                                        {proj.videos.map(v => (
+                                          <li
+                                            key={v.id}
+                                            className="flex items-center justify-between gap-2 text-xs"
+                                          >
+                                            <span className="flex min-w-0 items-center gap-1.5 text-slate-700">
+                                              <Film className="h-3 w-3 shrink-0 text-slate-400" />
+                                              <span className="truncate" title={v.title}>
+                                                {v.title}
+                                              </span>
+                                              {v.hasRevision && (
+                                                <span className="shrink-0 rounded bg-amber-100 px-1 text-[10px] font-semibold text-amber-800">
+                                                  Rev
+                                                </span>
+                                              )}
+                                            </span>
+                                            <StatusBadge
+                                              status={v.status}
+                                              className="shrink-0 text-[10px]"
+                                            />
+                                          </li>
+                                        ))}
+                                      </ul>
+                                    ) : (
+                                      <p className="text-xs text-slate-500">
+                                        Tracked at project level (no video files).
+                                      </p>
+                                    )}
+
+                                    <div className="mt-2.5 flex justify-end border-t border-slate-200/70 pt-2">
+                                      <Link
+                                        href={`/projects/${proj.projectId}`}
+                                        className="inline-flex items-center gap-1 text-xs font-semibold text-[color:var(--brand)] hover:underline"
+                                      >
+                                        Open Project
+                                        <ArrowUpRight className="h-3.5 w-3.5" />
+                                      </Link>
+                                    </div>
+                                  </div>
+                                )}
+                              </div>
+                            );
+                          })
+                        )}
+                      </div>
+                    </article>
                   );
                 })}
               </div>
-            </CardContent>
-          </Card>
-        );
-      })}
-    </div>
-  );
-};
-
-  return (
-    <div className="space-y-12">
-      {dcsProfiles.length > 0 && (
-        <section>
-          <div className="flex items-center gap-3 border-b border-blue-200 pb-2">
-            <h2 className="text-2xl font-bold text-blue-900">Digital Content Specialists</h2>
-            <Badge className="bg-blue-100 text-blue-800 hover:bg-blue-200 shadow-sm">{dcsProfiles.length}</Badge>
-          </div>
-          {renderProfiles(dcsProfiles, 'blue')}
-        </section>
-      )}
-      {idProfiles.length > 0 && (
-        <section>
-          <div className="flex items-center gap-3 border-b border-purple-200 pb-2">
-            <h2 className="text-2xl font-bold text-purple-900">Instructional Designers</h2>
-            <Badge className="bg-purple-100 text-purple-800 hover:bg-purple-200 shadow-sm">{idProfiles.length}</Badge>
-          </div>
-          {renderProfiles(idProfiles, 'purple')}
-        </section>
-      )}
-      {otherProfiles.length > 0 && (
-        <section>
-          <div className="flex items-center gap-3 border-b border-yellow-200 pb-2">
-            <h2 className="text-2xl font-bold text-yellow-900">Other Roles (Admins)</h2>
-            <Badge className="bg-yellow-100 text-yellow-800 hover:bg-yellow-200 shadow-sm">{otherProfiles.length}</Badge>
-          </div>
-          {renderProfiles(otherProfiles, 'yellow')}
-        </section>
+            </section>
+          ))}
+        </div>
       )}
     </div>
   );
