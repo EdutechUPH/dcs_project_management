@@ -1,69 +1,70 @@
-import { createClient } from '@/lib/supabase/server';
-import { addFaculty, deleteFaculty } from './actions';
-import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
-import { Trash2 } from 'lucide-react';
+// src/app/admin/faculties/page.tsx
 import Link from 'next/link';
-import { EditFacultyModal } from './EditFacultyModal';
+import { ArrowLeft } from 'lucide-react';
+import { createClient } from '@/lib/supabase/server';
+import { TYPE } from '@/components/projects/FormPrimitives';
+import { FacultyManager, type FacultyTreeItem, type NestedProdiItem } from './FacultyManager';
+
+export const revalidate = 0;
 
 export default async function FacultiesPage() {
   const supabase = await createClient();
-  const { data: faculties } = await supabase.from('faculties').select('*').order('name');
+
+  const [{ data: faculties }, { data: prodi }, { data: projects }] = await Promise.all([
+    supabase.from('faculties').select('id, name, short_name').order('name'),
+    supabase.from('prodi').select('id, name, faculty_id').order('name'),
+    supabase.from('projects').select('faculty_id, prodi_id'),
+  ]);
+
+  const facultyProjectCounts = new Map<number, number>();
+  const prodiProjectCounts = new Map<number, number>();
+  for (const p of projects ?? []) {
+    if (p.faculty_id != null) {
+      facultyProjectCounts.set(p.faculty_id, (facultyProjectCounts.get(p.faculty_id) ?? 0) + 1);
+    }
+    if (p.prodi_id != null) {
+      prodiProjectCounts.set(p.prodi_id, (prodiProjectCounts.get(p.prodi_id) ?? 0) + 1);
+    }
+  }
+
+  const prodiByFaculty = new Map<number, NestedProdiItem[]>();
+  for (const item of prodi ?? []) {
+    if (item.faculty_id == null) continue;
+    const list = prodiByFaculty.get(item.faculty_id) ?? [];
+    list.push({
+      id: item.id,
+      name: item.name,
+      faculty_id: item.faculty_id,
+      projectCount: prodiProjectCounts.get(item.id) ?? 0,
+    });
+    prodiByFaculty.set(item.faculty_id, list);
+  }
+
+  const tree: FacultyTreeItem[] = (faculties ?? []).map(f => ({
+    id: f.id,
+    name: f.name,
+    short_name: f.short_name,
+    projectCount: facultyProjectCounts.get(f.id) ?? 0,
+    programs: (prodiByFaculty.get(f.id) ?? []).sort((a, b) => a.name.localeCompare(b.name)),
+  }));
 
   return (
-    <div className="p-8 max-w-4xl mx-auto">
-      <div className="mb-8">
-        <Link href="/admin" className="text-sm text-gray-500 hover:text-gray-800">← Back to Admin</Link>
-        <h1 className="text-3xl font-bold mt-2">Manage Faculties</h1>
+    <div className="space-y-6">
+      <div className="border-b border-slate-200/90 pb-5">
+        <Link
+          href="/admin"
+          className="inline-flex items-center gap-1.5 text-sm font-medium text-slate-500 transition-colors hover:text-slate-900"
+        >
+          <ArrowLeft className="h-4 w-4" />
+          Back to Admin
+        </Link>
+        <h1 className={`mt-2 ${TYPE.pageTitle}`}>Faculties &amp; Programs</h1>
+        <p className={`mt-1 ${TYPE.pageSubtitle}`}>
+          Manage UPH academic faculties and their study programs (Prodi) together in one hierarchy.
+        </p>
       </div>
 
-      <div className="grid gap-8 md:grid-cols-2">
-        {/* List */}
-        <div className="bg-white border rounded-lg overflow-hidden shadow-sm">
-          <div className="bg-gray-50 px-4 py-3 border-b">
-            <h3 className="font-semibold text-gray-700">Existing Faculties</h3>
-          </div>
-          <ul className="divide-y divide-gray-100">
-            {faculties?.map((f) => (
-              <li key={f.id} className="px-4 py-3 flex justify-between items-center hover:bg-gray-50">
-                <div className="flex flex-col">
-                  <span className="font-medium">{f.name}</span>
-                  <span className="text-xs text-gray-500">{f.short_name ? `Short: ${f.short_name}` : 'No short name'}</span>
-                </div>
-                <div className="flex gap-1">
-                  <EditFacultyModal faculty={f} />
-                  <form action={deleteFaculty}>
-                    <input type="hidden" name="id" value={f.id} />
-                    <Button type="submit" variant="ghost" size="sm" className="text-red-500 hover:text-red-700 hover:bg-red-50">
-                      <Trash2 className="w-4 h-4" />
-                    </Button>
-                  </form>
-                </div>
-              </li>
-            ))}
-            {faculties?.length === 0 && <li className="p-4 text-gray-400 text-center italic">No faculties found.</li>}
-          </ul>
-        </div>
-
-        {/* Add Form */}
-        <div className="h-fit bg-white border rounded-lg p-6 shadow-sm sticky top-8">
-          <h3 className="font-semibold text-gray-800 mb-4">Add New Faculty</h3>
-          <form action={addFaculty} className="flex flex-col gap-4">
-            <div>
-              <label className="text-sm font-medium text-gray-700">Faculty Name</label>
-              <Input name="name" placeholder="e.g. Business School" required className="mt-1" />
-            </div>
-            <div>
-              <label className="text-sm font-medium text-gray-700">Short Name (for Charts)</label>
-              <Input name="short_name" placeholder="e.g. UPH-BS" className="mt-1" />
-            </div>
-            <Button type="submit">Add</Button>
-          </form>
-          <p className="text-xs text-gray-500 mt-2">
-            Note: Deleting a faculty currently assigned to projects may cause data inconsistencies.
-          </p>
-        </div>
-      </div>
+      <FacultyManager faculties={tree} />
     </div>
   );
 }

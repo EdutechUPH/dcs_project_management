@@ -1,5 +1,6 @@
 // src/app/projects/[id]/page.tsx
 import { createClient } from '@/lib/supabase/server';
+import { getYearScope } from '@/lib/academic-year';
 import { notFound } from 'next/navigation';
 import Link from 'next/link';
 import {
@@ -29,7 +30,12 @@ import {
 import { daysUntil, deadlineLabel, deadlineTone, formatDate } from '@/lib/dates';
 import { isProjectCompleted, type MetricProject } from '@/lib/reports/metrics';
 import { cn } from '@/lib/utils';
-import { type Project as ProjectType, type Video } from '@/lib/types';
+import { cleanEmail, cleanText } from '@/lib/normalize';
+import {
+  type LecturerDirectoryItem,
+  type Project as ProjectType,
+  type Video,
+} from '@/lib/types';
 
 export const revalidate = 0;
 
@@ -49,6 +55,7 @@ export default async function ProjectDetailPage({ params }: { params: Promise<{ 
       *, 
       lecturers(name), 
       terms(name), 
+      faculties(name),
       prodi(name, faculties(name)), 
       videos(*), 
       project_assignments(*, profiles(*)), 
@@ -59,11 +66,17 @@ export default async function ProjectDetailPage({ params }: { params: Promise<{ 
     .single();
 
   const profilesPromise = supabase.from('profiles').select('*').order('full_name');
-  const termsPromise = supabase.from('terms').select('*').order('name');
+  const yearScopePromise = getYearScope(supabase);
   const facultiesPromise = supabase.from('faculties').select('*').order('name');
   const prodiPromise = supabase.from('prodi').select('*').order('name');
   const designTypesPromise = supabase.from('design_types').select('id, name').order('name');
   const universityUnitsPromise = supabase.from('university_units').select('id, name').order('name');
+  const lecturersPromise = supabase
+    .from('lecturers')
+    .select(
+      'id, name, email, is_active, lecturer_faculty_join(faculty_id, faculties(name, short_name)), lecturer_unit_join(university_unit_id, university_units(name))',
+    )
+    .order('name');
 
   // Only active projects contribute to active-video counts in the assignment dropdown,
   // avoiding a full historical scan of completed/parked projects and a duplicate profiles query.
@@ -76,33 +89,110 @@ export default async function ProjectDetailPage({ params }: { params: Promise<{ 
     { data: { user } },
     { data: project, error },
     { data: profiles },
-    { data: terms },
+    yearScope,
     { data: faculties },
     { data: prodi },
     designTypesRes,
     universityUnitsRes,
+    lecturersRes,
     { data: activeProjectsData },
   ] = await Promise.all([
     supabase.auth.getUser(),
     projectPromise,
     profilesPromise,
-    termsPromise,
+    yearScopePromise,
     facultiesPromise,
     prodiPromise,
     designTypesPromise,
     universityUnitsPromise,
+    lecturersPromise,
     activeWorkloadPromise,
   ]);
+
+  const rawTerms =
+    yearScope.terms.length > 0
+      ? yearScope.terms
+      : (await supabase.from('terms').select('id, name').order('name')).data?.map(t => ({
+          ...t,
+          academic_year_id: null,
+        })) ?? [];
+
+  const yearById = new Map(yearScope.years.map(y => [y.id, y]));
+  const terms = rawTerms
+    .map(term => {
+      const year = term.academic_year_id != null ? yearById.get(term.academic_year_id) : undefined;
+      return {
+        id: term.id,
+        name: term.name,
+        yearName: year?.name ?? null,
+        isActiveYear: Boolean(year?.is_active),
+        yearOrder: year ? (year.is_active ? -1 : 1000 - Number(year.code)) : 9999,
+      };
+    })
+    .sort((a, b) => a.yearOrder - b.yearOrder || a.name.localeCompare(b.name));
 
   const designTypes: string[] =
     designTypesRes.error || !designTypesRes.data || designTypesRes.data.length === 0
       ? [...DEFAULT_DESIGN_TYPES]
       : designTypesRes.data.map(d => d.name);
 
+  const universityUnitOptions: { id: number; name: string }[] =
+    !universityUnitsRes.error && universityUnitsRes.data ? universityUnitsRes.data : [];
+
   const universityUnits: string[] =
-    universityUnitsRes.error || !universityUnitsRes.data || universityUnitsRes.data.length === 0
-      ? [...DEFAULT_UNIVERSITY_UNITS]
-      : universityUnitsRes.data.map(u => u.name);
+    universityUnitOptions.length > 0
+      ? universityUnitOptions.map(u => u.name)
+      : [...DEFAULT_UNIVERSITY_UNITS];
+
+  type RawLecturerRow = {
+    id: number;
+    name: string;
+    email: string | null;
+    is_active?: boolean | null;
+    lecturer_faculty_join?: {
+      faculty_id: number;
+      faculties: { name: string; short_name?: string | null } | null;
+    }[] | null;
+    lecturer_unit_join?: {
+      university_unit_id: number;
+      university_units: { name: string } | null;
+    }[] | null;
+  };
+  const rawLecturers: RawLecturerRow[] = lecturersRes.error
+    ? (await (async () => {
+        const withActive = await supabase
+          .from('lecturers')
+          .select('id, name, email, is_active, lecturer_faculty_join(faculty_id, faculties(name, short_name))')
+          .order('name');
+        if (!withActive.error) {
+          return (withActive.data as unknown as RawLecturerRow[] | null) ?? [];
+        }
+        const basic = await supabase
+          .from('lecturers')
+          .select('id, name, email, lecturer_faculty_join(faculty_id, faculties(name, short_name))')
+          .order('name');
+        return (basic.data as unknown as RawLecturerRow[] | null) ?? [];
+      })())
+    : ((lecturersRes.data ?? []) as unknown as RawLecturerRow[]);
+
+  const allLecturers: LecturerDirectoryItem[] = rawLecturers.map(row => {
+    const facultyJoins = row.lecturer_faculty_join ?? [];
+    const unitJoins = row.lecturer_unit_join ?? [];
+    return {
+      id: row.id,
+      name: cleanText(row.name),
+      email: cleanEmail(row.email),
+      is_active: row.is_active ?? true,
+      faculty_ids: facultyJoins.map(j => j.faculty_id).filter(n => Number.isFinite(n)),
+      faculty_names: facultyJoins
+        .map(j => j.faculties?.short_name || j.faculties?.name)
+        .filter((s): s is string => Boolean(s)),
+      unit_ids: unitJoins.map(j => j.university_unit_id).filter(n => Number.isFinite(n)),
+      unit_names: unitJoins
+        .map(j => j.university_units?.name)
+        .filter((s): s is string => Boolean(s)),
+    };
+  });
 
   const userProfile = user ? profiles?.find(p => p.id === user.id) ?? null : null;
 
@@ -139,6 +229,8 @@ export default async function ProjectDetailPage({ params }: { params: Promise<{ 
     prodi: prodi || [],
     designTypes,
     universityUnits,
+    universityUnitOptions,
+    lecturers: allLecturers,
   };
 
   const feedbackSubmission = Array.isArray(project.feedback_submission)
@@ -163,13 +255,18 @@ export default async function ProjectDetailPage({ params }: { params: Promise<{ 
   const categoryCfg = getCategoryConfig(category);
   const workScope = normalizeWorkScope(project.work_scope, project.project_type);
 
+  const resolvedFacultyName =
+    (project as unknown as { faculties?: { name: string } | null }).faculties?.name ??
+    project.prodi?.faculties?.name ??
+    null;
+
   const subtitleParts = Array.from(
     new Set(
       [
         project.requester_name,
         project.lecturers?.name,
         project.prodi?.name,
-        project.prodi?.faculties?.name,
+        resolvedFacultyName,
       ].filter(Boolean),
     ),
   );

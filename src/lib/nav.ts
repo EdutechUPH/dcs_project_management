@@ -43,14 +43,15 @@ const EXTRA_TITLES: Record<string, string> = {
   '/projects/new': 'New project request',
   '/projects': 'Project',
   '/admin/academic-years': 'Academic Years & Terms',
-  '/admin/faculties': 'Faculties',
+  '/admin/faculties': 'Faculties & Programs',
   '/admin/university-units': 'University Units',
-  '/admin/prodi': 'Study Programs',
-  '/admin/lecturers': 'Lecturers',
+  '/admin/prodi': 'Faculties & Programs',
+  '/admin/lecturers': 'Lecturers & Contacts',
   '/admin/design-types': 'Graphic Design Types',
   '/admin/users': 'Manage Users',
   '/onboarding': 'Welcome',
   '/pending-approval': 'Pending approval',
+  '/account-disabled': 'Account deactivated',
 };
 
 /**
@@ -58,7 +59,7 @@ const EXTRA_TITLES: Record<string, string> = {
  * collect one thing and move on. The mobile header hides itself on these rather than
  * offering a menu that either cannot be used or invites the reader to abandon the form.
  */
-const NO_CHROME = ['/login', '/auth', '/feedback', '/onboarding'];
+const NO_CHROME = ['/login', '/auth', '/feedback', '/onboarding', '/account-disabled'];
 
 export function hidesAppChrome(pathname: string): boolean {
   return NO_CHROME.some(route => pathname === route || pathname.startsWith(`${route}/`));

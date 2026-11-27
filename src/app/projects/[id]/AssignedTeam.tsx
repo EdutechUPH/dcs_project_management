@@ -141,10 +141,12 @@ export default function AssignedTeam({
     const workloadMap = new Map(
       (workloadData || []).map(item => [item.member_name, item.active_videos]),
     );
-    const enriched = profiles.map(profile => ({
-      ...profile,
-      workload: workloadMap.get(profile.full_name) || 0,
-    }));
+    const enriched = profiles
+      .filter(profile => profile.is_active !== false)
+      .map(profile => ({
+        ...profile,
+        workload: workloadMap.get(profile.full_name) || 0,
+      }));
 
     enriched.sort((a, b) => a.full_name.localeCompare(b.full_name));
 
@@ -189,9 +191,16 @@ export default function AssignedTeam({
                       {getInitials(assignment.profiles.full_name)}
                     </span>
                     <div className="min-w-0">
-                      <p className="truncate text-sm font-semibold text-slate-900">
-                        {assignment.profiles.full_name}
-                      </p>
+                      <div className="flex items-center gap-1.5">
+                        <p className="truncate text-sm font-semibold text-slate-900">
+                          {assignment.profiles.full_name}
+                        </p>
+                        {assignment.profiles.is_active === false && (
+                          <span className="shrink-0 rounded-full border border-slate-200 bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold text-slate-500">
+                            Former
+                          </span>
+                        )}
+                      </div>
                       <p className="truncate text-xs text-slate-500">{assignment.role}</p>
                     </div>
                   </div>

@@ -1,56 +1,103 @@
 // src/app/admin/faculties/actions.ts
 'use server';
 
-import { createClient } from '@/lib/supabase/server'; // Use the server helper
+import { createClient } from '@/lib/supabase/server';
 import { revalidatePath } from 'next/cache';
+import { cleanText } from '@/lib/normalize';
 
-export async function addFaculty(formData: FormData) {
+export type FacultyActionResult = {
+  error?: string;
+};
+
+export async function addFaculty(formData: FormData): Promise<FacultyActionResult> {
   const supabase = await createClient();
-  const facultyName = formData.get('name') as string;
-  const shortName = formData.get('short_name') as string;
+  const facultyName = cleanText(formData.get('name') as string | null);
+  const shortName = cleanText(formData.get('short_name') as string | null);
 
-  console.log('[KB-DEBUG] addFaculty');
-  console.log(' - Faculty Name:', facultyName);
-  console.log(' - Short Name Raw:', shortName);
+  if (!facultyName) return { error: 'Please enter a faculty name.' };
 
-  if (!facultyName) return;
-
-  const payload = {
-    name: facultyName,
-    short_name: shortName?.trim() || null
-  };
-
-  console.log(' - Inserting Payload:', payload);
-
-  const { error } = await supabase.from('faculties').insert([payload]);
-
-  if (error) {
-    console.error('[KB-DEBUG] Insert Error:', error);
+  const { data: existing } = await supabase
+    .from('faculties')
+    .select('id, name')
+    .ilike('name', facultyName)
+    .maybeSingle();
+  if (existing) {
+    return { error: `A faculty named "${existing.name}" already exists.` };
   }
 
+  const { error } = await supabase.from('faculties').insert([
+    {
+      name: facultyName,
+      short_name: shortName || null,
+    },
+  ]);
+
+  if (error) {
+    console.error('Error adding faculty:', error);
+    return { error: error.message || 'Failed to add faculty.' };
+  }
+
+  revalidatePath('/admin');
   revalidatePath('/admin/faculties');
+  revalidatePath('/projects/new');
+  return {};
 }
 
-export async function deleteFaculty(formData: FormData) {
-  const supabase = await createClient(); // Create the client instance
-  const facultyId = formData.get('id') as string;
-  if (!facultyId) return;
-  await supabase.from('faculties').delete().match({ id: facultyId });
+export async function deleteFaculty(formData: FormData): Promise<FacultyActionResult> {
+  const supabase = await createClient();
+  const facultyId = Number(formData.get('id'));
+  if (!Number.isFinite(facultyId)) return { error: 'Invalid faculty ID.' };
+
+  const { error } = await supabase.from('faculties').delete().eq('id', facultyId);
+  if (error) {
+    if (error.code === '23503') {
+      return {
+        error:
+          'Cannot delete this faculty because it still has study programs or historical projects attached.',
+      };
+    }
+    console.error('Error deleting faculty:', error);
+    return { error: error.message || 'Failed to delete faculty.' };
+  }
+
+  revalidatePath('/admin');
   revalidatePath('/admin/faculties');
+  revalidatePath('/projects/new');
+  return {};
 }
 
-export async function updateFaculty(formData: FormData) {
-  const supabase = await createClient(); // Create the client instance
-  const facultyId = formData.get('id') as string;
-  const facultyName = formData.get('name') as string;
-  const shortName = formData.get('short_name') as string;
+export async function updateFaculty(formData: FormData): Promise<FacultyActionResult> {
+  const supabase = await createClient();
+  const facultyId = Number(formData.get('id'));
+  const facultyName = cleanText(formData.get('name') as string | null);
+  const shortName = cleanText(formData.get('short_name') as string | null);
 
-  if (!facultyId || !facultyName) return;
+  if (!Number.isFinite(facultyId) || !facultyName) {
+    return { error: 'Please enter a valid faculty name.' };
+  }
 
-  await supabase
+  const { data: existing } = await supabase
+    .from('faculties')
+    .select('id, name')
+    .ilike('name', facultyName)
+    .neq('id', facultyId)
+    .maybeSingle();
+  if (existing) {
+    return { error: `Another faculty named "${existing.name}" already exists.` };
+  }
+
+  const { error } = await supabase
     .from('faculties')
     .update({ name: facultyName, short_name: shortName || null })
-    .match({ id: facultyId });
+    .eq('id', facultyId);
 
+  if (error) {
+    console.error('Error updating faculty:', error);
+    return { error: error.message || 'Failed to update faculty.' };
+  }
+
+  revalidatePath('/admin');
   revalidatePath('/admin/faculties');
+  revalidatePath('/projects/new');
+  return {};
 }

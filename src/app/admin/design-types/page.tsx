@@ -1,5 +1,8 @@
+// src/app/admin/design-types/page.tsx
 import Link from 'next/link';
+import { ArrowLeft, Palette, Plus } from 'lucide-react';
 import { createClient } from '@/lib/supabase/server';
+import { FormSectionCard, TYPE } from '@/components/projects/FormPrimitives';
 import { AddDesignTypeForm } from './AddDesignTypeForm';
 import { DesignTypeRow } from './DesignTypeRow';
 
@@ -7,58 +10,94 @@ export const revalidate = 0;
 
 export default async function DesignTypesPage() {
   const supabase = await createClient();
-  const { data: designTypes, error } = await supabase
-    .from('design_types')
-    .select('id, name')
-    .order('name');
 
-  const migrationMissing = error?.code === '42P01';
+  const [designTypesRes, projectsRes] = await Promise.all([
+    supabase.from('design_types').select('id, name').order('name'),
+    supabase.from('projects').select('design_types'),
+  ]);
+
+  const migrationMissing = designTypesRes.error?.code === '42P01';
+  const designTypes = designTypesRes.data ?? [];
+
+  const usageCounts = new Map<string, number>();
+  if (!projectsRes.error) {
+    for (const p of projectsRes.data ?? []) {
+      if (Array.isArray(p.design_types)) {
+        for (const t of p.design_types) {
+          const key = String(t).trim().toLowerCase();
+          if (key) usageCounts.set(key, (usageCounts.get(key) ?? 0) + 1);
+        }
+      }
+    }
+  }
 
   return (
-    <div className="mx-auto max-w-4xl p-8">
-      <div className="mb-8">
-        <Link href="/admin" className="text-sm text-gray-500 hover:text-gray-800">
-          ← Back to Admin
+    <div className="space-y-6">
+      <div className="border-b border-slate-200/90 pb-5">
+        <Link
+          href="/admin"
+          className="inline-flex items-center gap-1.5 text-sm font-medium text-slate-500 transition-colors hover:text-slate-900"
+        >
+          <ArrowLeft className="h-4 w-4" />
+          Back to Admin
         </Link>
-        <h1 className="mt-2 text-3xl font-bold">Graphic Design Types</h1>
-        <p className="mt-1 text-sm text-gray-500">
+        <h1 className={`mt-2 ${TYPE.pageTitle}`}>Graphic Design Types</h1>
+        <p className={`mt-1 ${TYPE.pageSubtitle}`}>
           Manage the subcategories shown on the Graphic Design card (Poster, Flyer, Newsletter, etc.).
         </p>
       </div>
 
       {migrationMissing ? (
-        <div className="rounded-lg border border-amber-200 bg-amber-50 p-5 text-sm text-amber-900">
+        <div className="rounded-2xl border border-amber-200 bg-amber-50 p-5 text-sm text-amber-900 shadow-2xs">
           <p className="font-semibold">Database table not created yet</p>
           <p className="mt-1 text-amber-800">
-            Run <code className="rounded bg-amber-100 px-1.5 py-0.5 font-mono text-xs">db_schema_design_types.sql</code> in the Supabase SQL Editor to enable admin-editable Graphic Design subcategories. Until then, the form uses the built-in starter list.
+            Run{' '}
+            <code className="rounded bg-amber-100 px-1.5 py-0.5 font-mono text-xs">
+              db_schema_design_types.sql
+            </code>{' '}
+            in the Supabase SQL Editor to enable admin-editable Graphic Design subcategories. Until
+            then, the form uses the built-in starter list.
           </p>
         </div>
       ) : (
-        <div className="grid gap-8 md:grid-cols-2">
-          <div className="overflow-hidden rounded-lg border bg-white shadow-sm">
-            <div className="border-b bg-gray-50 px-4 py-3">
-              <h3 className="font-semibold text-gray-700">
-                Current Design Types ({designTypes?.length ?? 0})
-              </h3>
-            </div>
-            <ul className="divide-y divide-gray-100">
-              {(designTypes ?? []).map(item => (
-                <DesignTypeRow key={item.id} item={item} />
-              ))}
-              {(!designTypes || designTypes.length === 0) && (
-                <li className="p-6 text-center text-sm italic text-gray-400">
+        <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-12">
+          <div className="lg:col-span-7">
+            <FormSectionCard
+              icon={<Palette className="h-4.5 w-4.5" />}
+              title="Current Design Types"
+              description="Available as multi-select chips whenever Graphic Design is active."
+              accent="violet"
+              badge={`${designTypes.length} total`}
+              compact
+            >
+              {designTypes.length === 0 ? (
+                <div className="rounded-xl border-2 border-dashed border-slate-200 bg-slate-50/70 px-4 py-8 text-center text-sm text-slate-500">
                   No graphic design types yet. Add one on the right.
-                </li>
+                </div>
+              ) : (
+                <ul className="divide-y divide-slate-200/80 overflow-hidden rounded-xl border border-slate-200/90 bg-white">
+                  {designTypes.map(item => (
+                    <DesignTypeRow
+                      key={item.id}
+                      item={item}
+                      usageCount={usageCounts.get(item.name.trim().toLowerCase()) ?? 0}
+                    />
+                  ))}
+                </ul>
               )}
-            </ul>
+            </FormSectionCard>
           </div>
 
-          <div className="sticky top-8 h-fit rounded-lg border bg-white p-6 shadow-sm">
-            <h3 className="mb-4 font-semibold text-gray-800">Add New Design Type</h3>
-            <AddDesignTypeForm />
-            <p className="mt-3 text-xs text-gray-500">
-              Renaming or deleting an option here updates future project requests without altering past projects.
-            </p>
+          <div className="lg:sticky lg:top-20 lg:col-span-5">
+            <FormSectionCard
+              icon={<Plus className="h-4.5 w-4.5" />}
+              title="Add New Design Type"
+              description="Renaming or deleting an option never alters past projects."
+              accent="brand"
+              compact
+            >
+              <AddDesignTypeForm />
+            </FormSectionCard>
           </div>
         </div>
       )}

@@ -14,6 +14,15 @@ export interface LecturerOption {
   id: number;
   name: string;
   email: string | null;
+  is_active?: boolean | null;
+}
+
+/** Enriched person entry used by the searchable Find-or-Link Lecturer / Contact Combobox. */
+export interface LecturerDirectoryItem extends LecturerOption {
+  faculty_ids: number[];
+  faculty_names: string[];
+  unit_ids: number[];
+  unit_names: string[];
 }
 
 // --- Core Data Models ---
@@ -23,6 +32,7 @@ export interface Profile {
   role: 'Admin' | 'Instructional Designer' | 'Digital Content Specialist';
   email?: string;
   default_project_role?: string | null;
+  is_active?: boolean | null;
   project_assignments?: Assignment[]; // 👈 add this line here
 }
 
@@ -91,6 +101,7 @@ export interface Project {
   design_types?: string[] | null;
   design_specs?: DesignSpecs | null;
   lecturers: { name: string } | null;
+  faculties?: { name: string } | null;
   prodi: { name: string, faculties?: { name: string } | null } | null;
   terms: { name: string } | null;
   videos: Video[];

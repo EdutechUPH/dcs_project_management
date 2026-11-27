@@ -21,6 +21,7 @@ import {
   Mic,
   Minus,
   Palette,
+  Pencil,
   Plus,
   PlusCircle,
   Presentation,
@@ -31,9 +32,14 @@ import {
 } from 'lucide-react';
 import { toast } from 'sonner';
 import SubmitButton from '@/components/SubmitButton';
-import { createProject, getLecturersByFaculty } from './actions';
+import { createProject } from './actions';
+import {
+  linkLecturerToFaculties,
+  linkLecturerToUnits,
+} from '@/app/admin/lecturers/actions';
 import AddLecturerModal from './AddLecturerModal';
-import { type Option, type ProdiOption, type LecturerOption } from '@/lib/types';
+import LecturerCombobox from '@/components/projects/LecturerCombobox';
+import { type Option, type ProdiOption, type LecturerDirectoryItem } from '@/lib/types';
 import { MAIN_EDITOR_ROLE, PROJECT_ROLES, type ProjectRole } from '@/lib/constants';
 import {
   CATEGORY_CONFIGS,
@@ -58,13 +64,13 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
+import { SearchableSelect } from '@/components/ui/searchable-select';
 import {
   BRAND_BUTTON_CLASS,
   BRAND_GHOST_BUTTON_CLASS,
   FIELD_INPUT_CLASS,
   FieldLabel,
   FormSectionCard,
-  SelectField,
 } from '@/components/projects/FormPrimitives';
 
 export type TermOption = {
@@ -82,6 +88,7 @@ type DataProps = {
   defaultTermId: number | null;
   faculties: Option[];
   prodi: ProdiOption[];
+  lecturers: LecturerDirectoryItem[];
   profiles: {
     id: string;
     full_name: string;
@@ -90,6 +97,7 @@ type DataProps = {
   }[];
   designTypes: string[];
   universityUnits: string[];
+  universityUnitOptions: { id: number; name: string }[];
   initialAssignments?: AssignmentDraft[];
 };
 
@@ -131,9 +139,11 @@ export default function ProjectRequestForm({
   defaultTermId,
   faculties,
   prodi,
+  lecturers,
   profiles,
   designTypes,
   universityUnits,
+  universityUnitOptions,
   initialAssignments = [],
 }: DataProps) {
   const [state, formAction] = useActionState(createProject, initialState);
@@ -174,9 +184,10 @@ export default function ProjectRequestForm({
   const [selectedFaculty, setSelectedFaculty] = useState('');
   const [filteredProdi, setFilteredProdi] = useState<ProdiOption[]>([]);
   const [selectedProdi, setSelectedProdi] = useState('');
-  const [filteredLecturers, setFilteredLecturers] = useState<LecturerOption[]>([]);
+  const [lecturerDirectory, setLecturerDirectory] = useState<LecturerDirectoryItem[]>(lecturers);
   const [selectedLecturerId, setSelectedLecturerId] = useState('');
-  const [isLoadingLecturers, setIsLoadingLecturers] = useState(false);
+  const [modalInitialName, setModalInitialName] = useState('');
+  const [modalEntityMode, setModalEntityMode] = useState<'lecturer' | 'contact'>('lecturer');
 
   // Videos
   const [videoCount, setVideoCount] = useState<number | ''>(1);
@@ -272,11 +283,9 @@ export default function ProjectRequestForm({
       setSelectedLecturerId('');
     } else {
       setRequesterMode('unit');
-      if (nextCfg.defaultRequester) {
-        setSelectedFaculty('');
-        setSelectedProdi('');
-        setSelectedLecturerId('');
-      }
+      setSelectedFaculty('');
+      setSelectedProdi('');
+      setSelectedLecturerId('');
     }
   };
 
@@ -445,7 +454,6 @@ export default function ProjectRequestForm({
       setFilteredProdi(prodi.filter(p => p.faculty_id === parseInt(selectedFaculty, 10)));
       setSelectedProdi('');
       setSelectedLecturerId('');
-      setFilteredLecturers([]);
     } else {
       setFilteredProdi([]);
       setSelectedProdi('');
@@ -453,32 +461,67 @@ export default function ProjectRequestForm({
     }
   }, [selectedFaculty, prodi]);
 
-  // Faculty → Lecturer fetch
-  useEffect(() => {
-    let cancelled = false;
-    async function fetchLecturers() {
-      if (selectedFaculty) {
-        setIsLoadingLecturers(true);
-        const lecturersData = await getLecturersByFaculty(parseInt(selectedFaculty, 10));
-        if (!cancelled) {
-          setFilteredLecturers(lecturersData);
-          setIsLoadingLecturers(false);
-        }
-      } else {
-        setFilteredLecturers([]);
+  const upsertDirectoryLecturer = (item: LecturerDirectoryItem) => {
+    setLecturerDirectory(prev => {
+      const exists = prev.some(l => l.id === item.id);
+      return exists ? prev.map(l => (l.id === item.id ? item : l)) : [...prev, item];
+    });
+  };
+
+  // Resolve active University Unit object (for unit-scoped Contact Person picker, including CTL Internal)
+  const activeUnitName =
+    category === 'Social Media' && requesterMode === 'ctl'
+      ? 'Center for Teaching & Learning (CTL)'
+      : requesterMode === 'unit'
+        ? requesterName
+        : '';
+  const selectedUnitObj =
+    universityUnitOptions.find(u => u.name === activeUnitName) ??
+    (category === 'Social Media' && requesterMode === 'ctl'
+      ? universityUnitOptions.find(u => u.name.toLowerCase().includes('ctl')) ?? null
+      : null);
+
+  const handleLinkAndSelectLecturer = async (lecturer: LecturerDirectoryItem) => {
+    const facultyIdNum = selectedFaculty ? parseInt(selectedFaculty, 10) : null;
+    if (facultyIdNum && !lecturer.faculty_ids.includes(facultyIdNum)) {
+      const res = await linkLecturerToFaculties(lecturer.id, [facultyIdNum]);
+      if (res.error || !res.data) {
+        toast.error(res.error || 'Could not link lecturer to this faculty.');
+        return;
       }
+      upsertDirectoryLecturer(res.data);
+      const facName = faculties.find(f => f.id === facultyIdNum)?.name;
+      toast.success(
+        facName
+          ? `Linked ${res.data.name} to ${facName}`
+          : `Linked ${res.data.name} to selected faculty`,
+      );
+      setSelectedLecturerId(String(res.data.id));
+    } else {
+      setSelectedLecturerId(String(lecturer.id));
     }
-    fetchLecturers();
-    return () => {
-      cancelled = true;
-    };
-  }, [selectedFaculty]);
+  };
+
+  const handleLinkAndSelectUnitContact = async (person: LecturerDirectoryItem) => {
+    if (selectedUnitObj && !(person.unit_ids ?? []).includes(selectedUnitObj.id)) {
+      const res = await linkLecturerToUnits(person.id, [selectedUnitObj.id]);
+      if (res.error || !res.data) {
+        toast.error(res.error || 'Could not link contact to this unit.');
+        return;
+      }
+      upsertDirectoryLecturer(res.data);
+      toast.success(`Linked ${res.data.name} to ${selectedUnitObj.name}`);
+      setSelectedLecturerId(String(res.data.id));
+    } else {
+      setSelectedLecturerId(String(person.id));
+    }
+  };
 
   // Derived values for Live Summary & step badges
   const selectedTerm = terms.find(t => String(t.id) === selectedTermId);
   const selectedFacultyObj = faculties.find(f => String(f.id) === selectedFaculty);
   const selectedProdiObj = filteredProdi.find(p => String(p.id) === selectedProdi);
-  const selectedLecturerObj = filteredLecturers.find(l => String(l.id) === selectedLecturerId);
+  const selectedLecturerObj = lecturerDirectory.find(l => String(l.id) === selectedLecturerId);
 
   const filledAssignments = assignments
     .filter(a => a.profileId && a.role)
@@ -916,31 +959,44 @@ export default function ProjectRequestForm({
                   <FieldLabel htmlFor="term_id" required>
                     Academic Term
                   </FieldLabel>
-                  <SelectField
-                    name="term_id"
-                    id="term_id"
-                    required
-                    value={selectedTermId}
-                    onChange={e => setSelectedTermId(e.target.value)}
-                    className="mt-2"
-                  >
-                    <option value="">Select term…</option>
-                    {termGroups.length > 1
-                      ? termGroups.map(group => (
-                          <optgroup key={group.label} label={group.label}>
-                            {group.items.map(term => (
-                              <option key={term.id} value={term.id}>
+                  <input type="hidden" name="term_id" value={selectedTermId} />
+                  <div className="mt-2">
+                    <Select value={selectedTermId || undefined} onValueChange={setSelectedTermId}>
+                      <SelectTrigger
+                        id="term_id"
+                        className="h-11 w-full text-[15px] font-medium"
+                      >
+                        <SelectValue placeholder="Select term…" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {termGroups.length > 1
+                          ? termGroups.map((group, idx) => (
+                              <SelectGroup key={group.label}>
+                                <SelectLabel
+                                  className={cn(
+                                    idx > 0 && 'mt-1.5',
+                                    group.label.includes('(Active)')
+                                      ? 'bg-[var(--brand-soft)] text-[color:var(--brand-ink)]'
+                                      : 'bg-slate-50 text-slate-600',
+                                  )}
+                                >
+                                  {group.label}
+                                </SelectLabel>
+                                {group.items.map(term => (
+                                  <SelectItem key={term.id} value={String(term.id)}>
+                                    {term.name}
+                                  </SelectItem>
+                                ))}
+                              </SelectGroup>
+                            ))
+                          : terms.map(term => (
+                              <SelectItem key={term.id} value={String(term.id)}>
                                 {term.name}
-                              </option>
+                              </SelectItem>
                             ))}
-                          </optgroup>
-                        ))
-                      : terms.map(term => (
-                          <option key={term.id} value={term.id}>
-                            {term.name}
-                          </option>
-                        ))}
-                  </SelectField>
+                      </SelectContent>
+                    </Select>
+                  </div>
                 </div>
               </div>
             </div>
@@ -1042,76 +1098,159 @@ export default function ProjectRequestForm({
                   </div>
                 ))}
 
-              {/* Internal CTL mode for Social Media (zero typing needed) */}
+              {/* Internal CTL mode for Social Media (zero typing needed, optional contact person) */}
               {category === 'Social Media' && requesterMode === 'ctl' && (
-                <>
-                  <input type="hidden" name="requester_name" value="CTL" />
+                <div className="space-y-4">
+                  <input
+                    type="hidden"
+                    name="requester_name"
+                    value={selectedUnitObj?.name ?? 'Center for Teaching & Learning (CTL)'}
+                  />
                   <p className="rounded-xl border border-slate-200/80 bg-slate-50/70 px-4 py-3 text-sm text-slate-600">
-                    For <span className="font-semibold text-slate-900">Center for Teaching &amp; Learning (CTL)</span>&apos;s own social media channels — no extra unit details needed.
+                    For <span className="font-semibold text-slate-900">Center for Teaching &amp; Learning (CTL)</span>&apos;s own social media channels.
                   </p>
-                </>
-              )}
 
-              {/* Unit / Non-Faculty mode — admin-managed University Units dropdown + Other custom fallback */}
-              {!categoryCfg.requireAcademicUnit && requesterMode === 'unit' && (
-                <div className="space-y-3">
                   <div>
-                    <FieldLabel htmlFor="university_unit_select" hint="(optional)">
-                      {categoryCfg.requesterLabel}
-                    </FieldLabel>
-                    <SelectField
-                      id="university_unit_select"
-                      name={useCustomUnit ? undefined : 'requester_name'}
-                      value={
-                        useCustomUnit
-                          ? '__other__'
-                          : universityUnits.includes(requesterName)
-                            ? requesterName
-                            : requesterName
-                              ? '__other__'
-                              : ''
-                      }
-                      onChange={e => {
-                        const val = e.target.value;
-                        if (val === '__other__') {
-                          setUseCustomUnit(true);
-                          if (universityUnits.includes(requesterName)) {
-                            setRequesterName('');
-                          }
-                        } else {
-                          setUseCustomUnit(false);
-                          setRequesterName(val);
-                        }
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <FieldLabel htmlFor="ctl_contact_person" hint="(optional — who requested this)">
+                        Requested By / Contact Person
+                      </FieldLabel>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setModalInitialName('');
+                          setModalEntityMode('contact');
+                          setIsModalOpen(true);
+                        }}
+                        className={BRAND_GHOST_BUTTON_CLASS}
+                      >
+                        <PlusCircle className="h-4 w-4" />
+                        New Contact
+                      </button>
+                    </div>
+                    <LecturerCombobox
+                      id="ctl_contact_person"
+                      name="lecturer_id"
+                      entityLabel="person"
+                      lecturers={lecturerDirectory}
+                      selectedUnitId={selectedUnitObj?.id ?? null}
+                      selectedUnitName={selectedUnitObj?.name ?? 'CTL'}
+                      value={selectedLecturerId}
+                      onChange={setSelectedLecturerId}
+                      onLinkAndSelect={handleLinkAndSelectUnitContact}
+                      onCreateNew={initial => {
+                        setModalInitialName(initial);
+                        setModalEntityMode('contact');
+                        setIsModalOpen(true);
                       }}
                       className="mt-2"
-                    >
-                      <option value="">Select university unit…</option>
-                      {universityUnits.map(unit => (
-                        <option key={unit} value={unit}>
-                          {unit}
-                        </option>
-                      ))}
-                      <option value="__other__">Other (type manually)…</option>
-                    </SelectField>
+                    />
                   </div>
-
-                  {(useCustomUnit || (Boolean(requesterName) && !universityUnits.includes(requesterName))) && (
-                    <div>
-                      <FieldLabel htmlFor="requester_name">Custom Unit / Organization</FieldLabel>
-                      <input
-                        type="text"
-                        name="requester_name"
-                        id="requester_name"
-                        value={requesterName}
-                        onChange={e => setRequesterName(e.target.value)}
-                        placeholder={categoryCfg.requesterPlaceholder}
-                        className={cn(FIELD_INPUT_CLASS, 'mt-1.5')}
-                        autoFocus
-                      />
-                    </div>
-                  )}
                 </div>
               )}
+
+              {/* Unit / Non-Faculty mode — admin-managed University Units dropdown + Contact Person picker */}
+              {!categoryCfg.requireAcademicUnit &&
+                requesterMode === 'unit' &&
+                (() => {
+                  const isCustomUnitMode =
+                    useCustomUnit ||
+                    (Boolean(requesterName) && !universityUnits.includes(requesterName));
+                  return (
+                    <div className="space-y-4">
+                      <div>
+                        <FieldLabel htmlFor="university_unit_select" hint="(optional)">
+                          {categoryCfg.requesterLabel}
+                        </FieldLabel>
+                        <SearchableSelect
+                          id="university_unit_select"
+                          name={isCustomUnitMode ? undefined : 'requester_name'}
+                          value={isCustomUnitMode ? '' : requesterName}
+                          onChange={val => {
+                            setUseCustomUnit(false);
+                            setRequesterName(val);
+                          }}
+                          options={universityUnits.map(unit => ({
+                            value: unit,
+                            label: unit,
+                          }))}
+                          placeholder={
+                            isCustomUnitMode
+                              ? 'Custom unit / organization (see below)'
+                              : 'Select university unit…'
+                          }
+                          searchPlaceholder="Search university units…"
+                          clearable
+                          footerAction={{
+                            label: 'Other (type manually)…',
+                            icon: <Pencil className="h-3.5 w-3.5 text-[color:var(--brand)]" />,
+                            onClick: () => {
+                              setUseCustomUnit(true);
+                              if (universityUnits.includes(requesterName)) {
+                                setRequesterName('');
+                              }
+                            },
+                          }}
+                          className="mt-2"
+                        />
+                      </div>
+
+                      {isCustomUnitMode && (
+                        <div>
+                          <FieldLabel htmlFor="requester_name">Custom Unit / Organization</FieldLabel>
+                          <input
+                            type="text"
+                            name="requester_name"
+                            id="requester_name"
+                            value={requesterName}
+                            onChange={e => setRequesterName(e.target.value)}
+                            placeholder={categoryCfg.requesterPlaceholder}
+                            className={cn(FIELD_INPUT_CLASS, 'mt-1.5')}
+                            autoFocus
+                          />
+                        </div>
+                      )}
+
+                      {/* Optional Contact Person / Requester from this unit */}
+                      <div>
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <FieldLabel htmlFor="unit_contact_person" hint="(optional — who requested this)">
+                            Requested By / Contact Person
+                          </FieldLabel>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setModalInitialName('');
+                              setModalEntityMode('contact');
+                              setIsModalOpen(true);
+                            }}
+                            className={BRAND_GHOST_BUTTON_CLASS}
+                          >
+                            <PlusCircle className="h-4 w-4" />
+                            New Contact
+                          </button>
+                        </div>
+                        <LecturerCombobox
+                          id="unit_contact_person"
+                          name="lecturer_id"
+                          entityLabel="person"
+                          lecturers={lecturerDirectory}
+                          selectedUnitId={selectedUnitObj?.id ?? null}
+                          selectedUnitName={selectedUnitObj?.name}
+                          value={selectedLecturerId}
+                          onChange={setSelectedLecturerId}
+                          onLinkAndSelect={handleLinkAndSelectUnitContact}
+                          onCreateNew={initial => {
+                            setModalInitialName(initial);
+                            setModalEntityMode('contact');
+                            setIsModalOpen(true);
+                          }}
+                          className="mt-2"
+                        />
+                      </div>
+                    </div>
+                  );
+                })()}
 
               {/* Academic Faculty cascade (always shown for Course Video, or when Academic Faculty tab is chosen) */}
               {(categoryCfg.requireAcademicUnit || requesterMode === 'faculty') && (
@@ -1136,21 +1275,21 @@ export default function ProjectRequestForm({
                       >
                         Faculty
                       </FieldLabel>
-                      <SelectField
-                        name="faculty_id"
+                      <SearchableSelect
                         id="faculty_id"
+                        name="faculty_id"
                         required={categoryCfg.requireAcademicUnit}
+                        clearable={!categoryCfg.requireAcademicUnit}
                         value={selectedFaculty}
-                        onChange={e => setSelectedFaculty(e.target.value)}
+                        onChange={setSelectedFaculty}
+                        options={faculties.map(faculty => ({
+                          value: String(faculty.id),
+                          label: faculty.name,
+                        }))}
+                        placeholder="Select faculty…"
+                        searchPlaceholder="Search faculties…"
                         className="mt-2"
-                      >
-                        <option value="">Select faculty…</option>
-                        {faculties.map(faculty => (
-                          <option key={faculty.id} value={faculty.id}>
-                            {faculty.name}
-                          </option>
-                        ))}
-                      </SelectField>
+                      />
                     </div>
                   </div>
 
@@ -1177,28 +1316,28 @@ export default function ProjectRequestForm({
                         >
                           Study Program (Prodi)
                         </FieldLabel>
-                        <SelectField
-                          name="prodi_id"
+                        <SearchableSelect
                           id="prodi_id"
+                          name="prodi_id"
                           required={categoryCfg.requireAcademicUnit}
+                          clearable={!categoryCfg.requireAcademicUnit}
                           disabled={!selectedFaculty}
                           value={selectedProdi}
-                          onChange={e => setSelectedProdi(e.target.value)}
-                          className="mt-2"
-                        >
-                          <option value="">
-                            {!selectedFaculty
+                          onChange={setSelectedProdi}
+                          options={filteredProdi.map(p => ({
+                            value: String(p.id),
+                            label: p.name,
+                          }))}
+                          placeholder={
+                            !selectedFaculty
                               ? 'Select a faculty first'
                               : categoryCfg.requireAcademicUnit
                                 ? 'Select study program…'
-                                : 'Optional — select study program…'}
-                          </option>
-                          {filteredProdi.map(p => (
-                            <option key={p.id} value={p.id}>
-                              {p.name}
-                            </option>
-                          ))}
-                        </SelectField>
+                                : 'Optional — select study program…'
+                          }
+                          searchPlaceholder="Search study programs…"
+                          className="mt-2"
+                        />
                       </div>
                     </div>
                   )}
@@ -1224,37 +1363,35 @@ export default function ProjectRequestForm({
                           </FieldLabel>
                           <button
                             type="button"
-                            onClick={() => setIsModalOpen(true)}
+                            onClick={() => {
+                              setModalInitialName('');
+                              setModalEntityMode('lecturer');
+                              setIsModalOpen(true);
+                            }}
                             className={BRAND_GHOST_BUTTON_CLASS}
                           >
                             <PlusCircle className="h-4 w-4" />
                             New Lecturer
                           </button>
                         </div>
-                        <SelectField
-                          name="lecturer_id"
+                        <LecturerCombobox
                           id="lecturer_id"
-                          required={categoryCfg.requireAcademicUnit}
-                          disabled={!selectedFaculty || isLoadingLecturers}
+                          name="lecturer_id"
+                          lecturers={lecturerDirectory}
+                          selectedFacultyId={selectedFaculty ? parseInt(selectedFaculty, 10) : null}
+                          selectedFacultyName={selectedFacultyObj?.name}
                           value={selectedLecturerId}
-                          onChange={e => setSelectedLecturerId(e.target.value)}
+                          onChange={setSelectedLecturerId}
+                          onLinkAndSelect={handleLinkAndSelectLecturer}
+                          onCreateNew={initial => {
+                            setModalInitialName(initial);
+                            setModalEntityMode('lecturer');
+                            setIsModalOpen(true);
+                          }}
+                          required={categoryCfg.requireAcademicUnit}
+                          disabled={!selectedFaculty}
                           className="mt-2"
-                        >
-                          <option value="">
-                            {isLoadingLecturers
-                              ? 'Loading lecturers…'
-                              : !selectedFaculty
-                                ? 'Select a faculty first'
-                                : categoryCfg.requireAcademicUnit
-                                  ? 'Select lecturer…'
-                                  : 'Optional — select lecturer…'}
-                          </option>
-                          {filteredLecturers.map(lecturer => (
-                            <option key={lecturer.id} value={lecturer.id}>
-                              {lecturer.name}
-                            </option>
-                          ))}
-                        </SelectField>
+                        />
                       </div>
                     </div>
                   )}
@@ -1804,7 +1941,11 @@ export default function ProjectRequestForm({
 
                 {(categoryCfg.requireAcademicUnit || selectedLecturerObj) && (
                   <div className="flex items-start justify-between gap-3">
-                    <dt className="text-slate-500">Lecturer</dt>
+                    <dt className="text-slate-500">
+                      {categoryCfg.requireAcademicUnit || requesterMode === 'faculty'
+                        ? 'Lecturer'
+                        : 'Contact'}
+                    </dt>
                     <dd className="max-w-[62%] truncate text-right font-medium text-slate-900">
                       {selectedLecturerObj?.name ?? (
                         <span className="font-normal text-slate-400">Not set</span>
@@ -1956,14 +2097,23 @@ export default function ProjectRequestForm({
       {isModalOpen && (
         <AddLecturerModal
           faculties={faculties}
-          defaultFacultyId={selectedFaculty}
-          onClose={() => setIsModalOpen(false)}
-          onLecturerAdded={async () => {
-            if (selectedFaculty) {
-              setIsLoadingLecturers(true);
-              const lecturersData = await getLecturersByFaculty(parseInt(selectedFaculty, 10));
-              setFilteredLecturers(lecturersData);
-              setIsLoadingLecturers(false);
+          universityUnits={universityUnitOptions}
+          defaultFacultyId={modalEntityMode === 'lecturer' ? selectedFaculty : undefined}
+          defaultUnitId={
+            modalEntityMode === 'contact' && selectedUnitObj
+              ? String(selectedUnitObj.id)
+              : undefined
+          }
+          entityMode={modalEntityMode}
+          initialName={modalInitialName}
+          onClose={() => {
+            setIsModalOpen(false);
+            setModalInitialName('');
+          }}
+          onLecturerAdded={added => {
+            if (added) {
+              upsertDirectoryLecturer(added);
+              setSelectedLecturerId(String(added.id));
             }
           }}
         />

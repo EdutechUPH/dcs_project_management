@@ -163,18 +163,18 @@ src/
 │   │   ├── [id]/             the main working screen (rebuilt on shared form primitives)
 │   │   ├── new/              adaptive intake form (category + services + smart roles)
 │   │   └── data-table/       the shared project table (DataTable + columns + ExpandedRow)
-│   ├── admin/                master data + user approval          ← not yet rebuilt
+│   ├── admin/                master data + user approval (rebuilt on shared form primitives)
 │   ├── feedback/[slug]/      PUBLIC — the lecturer's survey, service-role client
 │   ├── quality/              the team's quality standard, static
-│   ├── login/, onboarding/, pending-approval/, auth/callback/
+│   ├── login/, onboarding/, pending-approval/, account-disabled/, auth/callback/
 │   └── api/analytics/export/ the one API route (CSV download)
 │
 ├── components/
 │   ├── insight/              the design system — see §8
-│   ├── projects/             shared form & workspace primitives (`FormPrimitives.tsx`)
-│   ├── ui/                   shadcn primitives (19 files), unmodified
+│   ├── projects/             shared form & workspace primitives (`FormPrimitives.tsx`, `LecturerCombobox.tsx`)
+│   ├── ui/                   shadcn primitives (20 files, incl. polished `select.tsx` & `searchable-select.tsx`)
 │   ├── Sidebar, MobileHeader, CheckboxFilter, Pagination, ConfirmationModal
-│   └── AdminSidebar          (a separate, older design — see §11)
+│   └── AdminSidebar          role-aware sticky sidebar + mobile pill bar with live status badges
 │
 └── lib/
     ├── dates.ts, roles.ts, nav.ts, academic-year.ts, project-categories.ts, constants.ts, types.ts, utils.ts
@@ -198,7 +198,10 @@ Everything below exists because it was previously written two or more times and 
 | `lib/academic-year.ts` | `getYearScope`, `inActiveYear`, `outOfYearTerm`, `shouldScopeToYear` | Terms matched by year *name* instead of id; out-of-year pills stop rendering. |
 | `lib/nav.ts` | `NAV_ITEMS`, `pageTitle`, `hidesAppChrome` | A page renamed in the sidebar keeps its old name in the mobile header. |
 | `lib/project-categories.ts` | `CATEGORY_CONFIGS`, `WORK_SERVICE_VALUES`, `shouldShowVideosFor`, `isTranslationOnlyProject`, `roleGroupsForCategory`, `deriveLegacyProjectType` | Category badges, recommended roles, translation runtime exclusions, or 0-video rules drift between intake, detail, dashboard, analytics, and reports. |
-| `components/projects/FormPrimitives.tsx` | Shared form cards, inputs, labels, type scale (`TYPE`), and `--brand` button classes | Font scale and card/input contrast drift between `/projects/new` and `/projects/[id]`. |
+| `lib/normalize.ts` | `cleanText`, `cleanEmail`, `canonicalPersonName`, `findPotentialNameMatches`, `findDuplicateLecturerGroups` | Invisible characters (`\u200B`), trailing spaces, and title variations (`Dr. ... , M.Psi.`) allow duplicate lecturers, faculties, prodi, or units to slip through. |
+| `components/projects/LecturerCombobox.tsx` | Searchable Find-or-Link lecturer/contact picker across current & other faculties/units | Faculty-filtered `<select>` hides existing cross-faculty lecturers and tricks users into creating duplicate email-less lecturer records. |
+| `components/ui/searchable-select.tsx` | Reusable searchable combobox for long lists (Faculties, Prodi, Units, Main Editor, Merge target) | Plain OS `<select>` menus break visual polish and make 15–60 item lists slow to scan. |
+| `components/projects/FormPrimitives.tsx` | Shared form cards, inputs, labels, type scale (`TYPE`), and `--brand` button classes | Font scale and card/input contrast drift between `/projects/new`, `/projects/[id]`, and `/admin`. |
 | `components/insight/StatusBadge.tsx` | The one status→colour map | `Video Editing` renders blue in one table and purple in another. This happened; the map used to exist in four places. |
 
 **`deadlineFor(video, project)` deserves a special mention.** The rule is *a video's own `due_date`, else the project's*. Never re-inline the `?? project.due_date` fallback — the moment two places implement it, the on-time table and the deadline-risk card disagree and there is no way to tell which is right.
@@ -287,9 +290,9 @@ Content that overflows a sheet is **paginated explicitly** rather than left to f
 
 ## 11. Known debt
 
-*Last verified against the code: 28 July 2026.*
+*Last verified against the code: 27 November 2026.*
 
-Three pages were rebuilt on the shared layer (`/`, `/analytics`, `/reports`). Four were not, and the gap has widened.
+Five areas are now built on the shared layer (`/`, `/analytics`, `/reports`, `/projects/new` + `/projects/[id]`, and `/admin`). Two remain (`/my-projects`, `/workload`).
 
 **`/my-projects`** — finds work through `project_assignments` **only**, contradicting §3 above. A per-video editor override on a project the person is not assigned to never appears on their own page, so their "My Projects" and their own report disagree about what they worked on. Overrides happen occasionally, not daily. Also: no filters, no search, no pagination, no year scope (so `OutOfYearPill` is permanently dead there), and it carries a private copy of the completion rule.
 
@@ -297,9 +300,9 @@ Three pages were rebuilt on the shared layer (`/`, `/analytics`, `/reports`). Fo
 
 **`/projects/[id]`** — rebuilt on the shared form primitives (`components/projects/FormPrimitives.tsx`), `lib/dates.ts`, `lib/reports/metrics.ts`, and `StatusBadge`, with a top hero status/progress/deadline strip, compact details card, and per-video editor/effective-deadline/`delivered_at` display. Remaining debt: always links back to `/` regardless of where you came from, and `due_date_changes` rows are written on reschedule but not yet displayed in the UI.
 
-**`/admin`** — no adoption of the shared layer at all. `AdminSidebar` is a fixed 256px `flex-shrink-0` aside with no responsive treatment, inside a second `flex h-screen` nested in the app shell: on a 375px phone that leaves roughly 7px of content width, plus two nested scrollers. The landing page shows no counts. Pending approvals are a corner badge whose card description is identical whether nobody or twelve people are waiting.
+**`/admin`** — rebuilt on the shared `FormPrimitives` layer with a responsive role-aware `AdminSidebar` (horizontal mobile nav + sticky desktop rail with live active-year, pending-user, and duplicate-contact badges), a System Health Snapshot landing hub with live counts, instant search/filtering across Faculties, Study Programs, Lecturers & Contacts, and Users, usage counts, `SearchableSelect`, and `ConfirmationModal` replacing native `confirm()` dialogs. Remaining minor debt: dead files listed below.
 
-**Repo-wide** — one real lint error (`admin/lecturers/actions.ts`, `prevState: State | any`); a single root `loading.tsx` that draws the *dashboard's* skeleton over every route without its own; no `error.tsx` or `not-found.tsx` anywhere; and dead files (`admin/faculties/FacultyList.tsx`, `admin/users/UserList.tsx`, `projects/[id]/FeedbackResults.tsx`).
+**Repo-wide** — a single root `loading.tsx` that draws the *dashboard's* skeleton over every route without its own; no `error.tsx` or `not-found.tsx` anywhere; and dead files (`admin/faculties/FacultyList.tsx`, `admin/users/UserList.tsx`, `projects/[id]/FeedbackResults.tsx`).
 
 ---
 

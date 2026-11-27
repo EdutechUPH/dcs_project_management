@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useTransition, useActionState } from 'react';
+import { useState, useMemo, useTransition, useActionState } from 'react';
 import {
   Check,
   ExternalLink,
@@ -9,12 +9,18 @@ import {
   Link2,
   Palette,
   Pencil,
+  PlusCircle,
   StickyNote,
   Trash2,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { updateProjectDetails, deleteProject, toggleProjectStatus } from './actions';
-import { getLecturersByFaculty } from '@/app/projects/new/actions';
+import {
+  linkLecturerToFaculties,
+  linkLecturerToUnits,
+} from '@/app/admin/lecturers/actions';
+import AddLecturerModal from '@/app/projects/new/AddLecturerModal';
+import LecturerCombobox from '@/components/projects/LecturerCombobox';
 import SubmitButton from '@/components/SubmitButton';
 import ConfirmationModal from '@/components/ConfirmationModal';
 import { formatDate } from '@/lib/dates';
@@ -28,23 +34,41 @@ import {
   type WorkService,
 } from '@/lib/project-categories';
 import { cn } from '@/lib/utils';
-import { type Project as ProjectType, type LecturerOption } from '@/lib/types';
+import { type Project as ProjectType, type LecturerDirectoryItem } from '@/lib/types';
 import {
   BRAND_BUTTON_CLASS,
   BRAND_GHOST_BUTTON_CLASS,
   FIELD_INPUT_CLASS,
   FieldLabel,
   FormSectionCard,
-  SelectField,
   TYPE,
 } from '@/components/projects/FormPrimitives';
+import {
+  Select,
+  SelectContent,
+  SelectGroup,
+  SelectItem,
+  SelectLabel,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select';
+import { SearchableSelect } from '@/components/ui/searchable-select';
+
+type TermOption = {
+  id: number;
+  name: string;
+  yearName?: string | null;
+  isActiveYear?: boolean;
+};
 
 type MasterLists = {
-  terms: { id: number; name: string }[];
+  terms: TermOption[];
   faculties: { id: number; name: string }[];
   prodi: { id: number; name: string; faculty_id: number }[];
   designTypes: string[];
   universityUnits: string[];
+  universityUnitOptions: { id: number; name: string }[];
+  lecturers: LecturerDirectoryItem[];
 };
 
 type EditProjectDetailsProps = {
@@ -77,6 +101,9 @@ export default function EditProjectDetails({
 
   const [isEditing, setIsEditing] = useState(false);
   const [category, setCategory] = useState<ProjectCategory>(initialCategory);
+  const [selectedTermId, setSelectedTermId] = useState(
+    project.term_id ? String(project.term_id) : '',
+  );
   const [workScope, setWorkScope] = useState<string[]>(initialScope);
   const [selectedDesignTypes, setSelectedDesignTypes] = useState<string[]>(initialDesignTypes);
   const [requesterValue, setRequesterValue] = useState(project.requester_name || '');
@@ -86,46 +113,105 @@ export default function EditProjectDetails({
   const [selectedFaculty, setSelectedFaculty] = useState(
     project.faculty_id ? String(project.faculty_id) : '',
   );
-  const [filteredProdi, setFilteredProdi] = useState<{ id: number; name: string }[]>([]);
   const [selectedProdi, setSelectedProdi] = useState(
     project.prodi_id ? String(project.prodi_id) : '',
   );
-  const [filteredLecturers, setFilteredLecturers] = useState<LecturerOption[]>([]);
-  const [isLoadingLecturers, setIsLoadingLecturers] = useState(false);
+  const [lecturerDirectory, setLecturerDirectory] = useState<LecturerDirectoryItem[]>(
+    masterLists.lecturers,
+  );
+  const [selectedLecturerId, setSelectedLecturerId] = useState(
+    project.lecturer_id ? String(project.lecturer_id) : '',
+  );
+  const [isLecturerModalOpen, setIsLecturerModalOpen] = useState(false);
+  const [modalInitialName, setModalInitialName] = useState('');
   const [isDirty, setIsDirty] = useState(false);
   const [isPendingStatus, startStatusTransition] = useTransition();
   const [showConfirm, setShowConfirm] = useState(false);
 
   const categoryCfg = getCategoryConfig(category);
 
-  useEffect(() => {
-    if (selectedFaculty) {
-      setFilteredProdi(masterLists.prodi.filter(p => p.faculty_id === parseInt(selectedFaculty, 10)));
-    } else {
-      setFilteredProdi([]);
-    }
-  }, [selectedFaculty, masterLists.prodi]);
+  // Programs belonging to the selected faculty, plus a historical safeguard:
+  // if this project's saved prodi later moved to another faculty, keep it selectable
+  // while viewing the project's original faculty so old projects stay cleanly editable.
+  const prodiOptions = useMemo(() => {
+    if (!selectedFaculty) return [];
+    const facNum = parseInt(selectedFaculty, 10);
+    const inFaculty = masterLists.prodi
+      .filter(p => p.faculty_id === facNum)
+      .map(p => ({ value: String(p.id), label: p.name, badge: undefined as string | undefined }));
 
-  useEffect(() => {
-    if (!isEditing) return;
-    let cancelled = false;
-    async function fetchLecturers() {
-      if (selectedFaculty) {
-        setIsLoadingLecturers(true);
-        const lecturersData = await getLecturersByFaculty(parseInt(selectedFaculty, 10));
-        if (!cancelled) {
-          setFilteredLecturers(lecturersData);
-          setIsLoadingLecturers(false);
-        }
-      } else {
-        setFilteredLecturers([]);
+    if (
+      project.prodi_id &&
+      String(project.faculty_id ?? '') === selectedFaculty &&
+      !inFaculty.some(opt => opt.value === String(project.prodi_id))
+    ) {
+      const movedProdi = masterLists.prodi.find(p => p.id === project.prodi_id);
+      const label = movedProdi?.name ?? project.prodi?.name;
+      if (label) {
+        inFaculty.unshift({
+          value: String(project.prodi_id),
+          label,
+          badge: 'Moved faculty',
+        });
       }
     }
-    fetchLecturers();
-    return () => {
-      cancelled = true;
-    };
-  }, [selectedFaculty, isEditing]);
+    return inFaculty;
+  }, [selectedFaculty, masterLists.prodi, project.faculty_id, project.prodi_id, project.prodi?.name]);
+
+  const upsertDirectoryLecturer = (item: LecturerDirectoryItem) => {
+    setLecturerDirectory(prev => {
+      const exists = prev.some(l => l.id === item.id);
+      return exists ? prev.map(l => (l.id === item.id ? item : l)) : [...prev, item];
+    });
+  };
+
+  const termGroups = useMemo(() => {
+    const groups = new Map<string, { label: string; items: TermOption[] }>();
+    for (const term of masterLists.terms) {
+      const label = term.yearName
+        ? term.isActiveYear
+          ? `${term.yearName} (Active)`
+          : term.yearName
+        : 'Terms';
+      const existing = groups.get(label) ?? { label, items: [] };
+      existing.items.push(term);
+      groups.set(label, existing);
+    }
+    return [...groups.values()];
+  }, [masterLists.terms]);
+
+  const selectedUnitObj = !selectedFaculty
+    ? masterLists.universityUnitOptions.find(u => u.name === requesterValue) ??
+      (requesterValue.trim().toUpperCase() === 'CTL'
+        ? masterLists.universityUnitOptions.find(u => u.name.toLowerCase().includes('ctl')) ?? null
+        : null)
+    : null;
+
+  const handleLinkAndSelectLecturer = async (lecturer: LecturerDirectoryItem) => {
+    const facultyIdNum = selectedFaculty ? parseInt(selectedFaculty, 10) : null;
+    if (facultyIdNum && !lecturer.faculty_ids.includes(facultyIdNum)) {
+      const res = await linkLecturerToFaculties(lecturer.id, [facultyIdNum]);
+      if (res.error || !res.data) {
+        toast.error(res.error || 'Could not link lecturer to this faculty.');
+        return;
+      }
+      upsertDirectoryLecturer(res.data);
+      toast.success(`Linked ${res.data.name} to faculty`);
+      setSelectedLecturerId(String(res.data.id));
+    } else if (!facultyIdNum && selectedUnitObj && !(lecturer.unit_ids ?? []).includes(selectedUnitObj.id)) {
+      const res = await linkLecturerToUnits(lecturer.id, [selectedUnitObj.id]);
+      if (res.error || !res.data) {
+        toast.error(res.error || 'Could not link contact to this unit.');
+        return;
+      }
+      upsertDirectoryLecturer(res.data);
+      toast.success(`Linked ${res.data.name} to ${selectedUnitObj.name}`);
+      setSelectedLecturerId(String(res.data.id));
+    } else {
+      setSelectedLecturerId(String(lecturer.id));
+    }
+    setIsDirty(true);
+  };
 
   const updateDetailsWithId = updateProjectDetails.bind(null, project.id);
   const [deleteState, deleteAction] = useActionState(deleteProject, { error: null });
@@ -179,6 +265,7 @@ export default function EditProjectDetails({
     setIsEditing(false);
     setIsDirty(false);
     setCategory(initialCategory);
+    setSelectedTermId(project.term_id ? String(project.term_id) : '');
     setWorkScope(initialScope);
     setSelectedDesignTypes(initialDesignTypes);
     setRequesterValue(project.requester_name || '');
@@ -189,6 +276,7 @@ export default function EditProjectDetails({
     );
     setSelectedFaculty(project.faculty_id ? String(project.faculty_id) : '');
     setSelectedProdi(project.prodi_id ? String(project.prodi_id) : '');
+    setSelectedLecturerId(project.lecturer_id ? String(project.lecturer_id) : '');
   };
 
   const statusSelectStyle =
@@ -200,26 +288,40 @@ export default function EditProjectDetails({
           ? 'border-red-300 bg-red-50 text-red-800'
           : 'border-slate-300 bg-white text-slate-800';
 
+  const statusOptions: { value: ProjectStatusValue; label: string; dotClass: string }[] = [
+    { value: 'Active', label: 'Active', dotClass: 'bg-blue-500' },
+    { value: 'Pending', label: 'Pending', dotClass: 'bg-amber-500' },
+    { value: 'Done', label: 'Done', dotClass: 'bg-emerald-500' },
+    { value: 'Cancelled', label: 'Cancelled', dotClass: 'bg-red-500' },
+  ];
+
   const statusControl = (
     <div className="flex items-center gap-2">
       <label htmlFor="project-status-select" className="text-xs font-medium text-slate-500">
         Status
       </label>
-      <select
-        id="project-status-select"
-        value={project.status || 'Active'}
-        onChange={e => handleStatusChange(e.target.value as ProjectStatusValue)}
+      <Select
+        value={(project.status || 'Active') as ProjectStatusValue}
+        onValueChange={val => handleStatusChange(val as ProjectStatusValue)}
         disabled={isPendingStatus}
-        className={cn(
-          'rounded-lg border px-2.5 py-1.5 text-sm font-semibold shadow-2xs outline-none transition-colors focus:ring-2 focus:ring-[var(--brand-ring)]',
-          statusSelectStyle,
-        )}
       >
-        <option value="Active">Active</option>
-        <option value="Pending">Pending</option>
-        <option value="Done">Done</option>
-        <option value="Cancelled">Cancelled</option>
-      </select>
+        <SelectTrigger
+          id="project-status-select"
+          className={cn('h-9 w-auto min-w-[122px] gap-2 px-3 text-sm font-semibold', statusSelectStyle)}
+        >
+          <SelectValue />
+        </SelectTrigger>
+        <SelectContent align="end">
+          {statusOptions.map(opt => (
+            <SelectItem key={opt.value} value={opt.value}>
+              <span className="inline-flex items-center gap-2">
+                <span className={cn('h-2 w-2 rounded-full', opt.dotClass)} aria-hidden />
+                {opt.label}
+              </span>
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
     </div>
   );
 
@@ -270,43 +372,77 @@ export default function EditProjectDetails({
                 <FieldLabel htmlFor="project_category" required>
                   Category
                 </FieldLabel>
-                <SelectField
-                  name="project_category"
-                  id="project_category"
-                  value={category}
-                  onChange={e => {
-                    setCategory(normalizeCategory(e.target.value));
-                    handleValuesChange();
-                  }}
-                  required
-                  className="mt-1.5"
-                >
-                  {CATEGORY_CONFIGS.map(c => (
-                    <option key={c.value} value={c.value}>
-                      {c.label}
-                    </option>
-                  ))}
-                </SelectField>
+                <input type="hidden" name="project_category" value={category} />
+                <div className="mt-1.5">
+                  <Select
+                    value={category}
+                    onValueChange={val => {
+                      setCategory(normalizeCategory(val));
+                      handleValuesChange();
+                    }}
+                  >
+                    <SelectTrigger id="project_category" className="h-11 text-[15px] font-medium">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {CATEGORY_CONFIGS.map(c => (
+                        <SelectItem key={c.value} value={c.value}>
+                          <span className="inline-flex items-center gap-2">
+                            <span className={cn('h-2 w-2 rounded-full', c.dotClass)} aria-hidden />
+                            {c.label}
+                          </span>
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
               </div>
 
               <div>
                 <FieldLabel htmlFor="term_id" required>
                   Term
                 </FieldLabel>
-                <SelectField
-                  name="term_id"
-                  id="term_id"
-                  defaultValue={project.term_id ? String(project.term_id) : ''}
-                  onChange={handleValuesChange}
-                  required
-                  className="mt-1.5"
-                >
-                  {masterLists.terms.map(item => (
-                    <option key={item.id} value={item.id}>
-                      {item.name}
-                    </option>
-                  ))}
-                </SelectField>
+                <input type="hidden" name="term_id" value={selectedTermId} />
+                <div className="mt-1.5">
+                  <Select
+                    value={selectedTermId || undefined}
+                    onValueChange={val => {
+                      setSelectedTermId(val);
+                      handleValuesChange();
+                    }}
+                  >
+                    <SelectTrigger id="term_id" className="h-11 text-[15px] font-medium">
+                      <SelectValue placeholder="Select term…" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {termGroups.length > 1
+                        ? termGroups.map((group, idx) => (
+                            <SelectGroup key={group.label}>
+                              <SelectLabel
+                                className={cn(
+                                  idx > 0 && 'mt-1.5',
+                                  group.label.includes('(Active)')
+                                    ? 'bg-[var(--brand-soft)] text-[color:var(--brand-ink)]'
+                                    : 'bg-slate-50 text-slate-600',
+                                )}
+                              >
+                                {group.label}
+                              </SelectLabel>
+                              {group.items.map(item => (
+                                <SelectItem key={item.id} value={String(item.id)}>
+                                  {item.name}
+                                </SelectItem>
+                              ))}
+                            </SelectGroup>
+                          ))
+                        : masterLists.terms.map(item => (
+                            <SelectItem key={item.id} value={String(item.id)}>
+                              {item.name}
+                            </SelectItem>
+                          ))}
+                    </SelectContent>
+                  </Select>
+                </div>
               </div>
 
               <div className="md:col-span-2">
@@ -375,70 +511,72 @@ export default function EditProjectDetails({
                 </div>
               )}
 
-              {(categoryCfg.showRequesterField || project.requester_name) && (
-                <div className="space-y-3 md:col-span-2">
-                  <div>
-                    <FieldLabel htmlFor="edit_university_unit_select" hint="(optional)">
-                      {categoryCfg.requesterLabel}
-                    </FieldLabel>
-                    <SelectField
-                      id="edit_university_unit_select"
-                      name={useCustomUnit ? undefined : 'requester_name'}
-                      value={
-                        useCustomUnit
-                          ? '__other__'
-                          : masterLists.universityUnits.includes(requesterValue)
-                            ? requesterValue
-                            : requesterValue
-                              ? '__other__'
-                              : ''
-                      }
-                      onChange={e => {
-                        const val = e.target.value;
-                        if (val === '__other__') {
-                          setUseCustomUnit(true);
-                          if (masterLists.universityUnits.includes(requesterValue)) {
-                            setRequesterValue('');
+              {(categoryCfg.showRequesterField || project.requester_name) &&
+                (() => {
+                  const isCustomUnitMode =
+                    useCustomUnit ||
+                    (Boolean(requesterValue) && !masterLists.universityUnits.includes(requesterValue));
+                  return (
+                    <div className="space-y-3 md:col-span-2">
+                      <div>
+                        <FieldLabel htmlFor="edit_university_unit_select" hint="(optional)">
+                          {categoryCfg.requesterLabel}
+                        </FieldLabel>
+                        <SearchableSelect
+                          id="edit_university_unit_select"
+                          name={isCustomUnitMode ? undefined : 'requester_name'}
+                          value={isCustomUnitMode ? '' : requesterValue}
+                          onChange={val => {
+                            setUseCustomUnit(false);
+                            setRequesterValue(val);
+                            handleValuesChange();
+                          }}
+                          options={masterLists.universityUnits.map(unit => ({
+                            value: unit,
+                            label: unit,
+                          }))}
+                          placeholder={
+                            isCustomUnitMode
+                              ? 'Custom unit / contact name (see below)'
+                              : 'None / Select university unit…'
                           }
-                        } else {
-                          setUseCustomUnit(false);
-                          setRequesterValue(val);
-                        }
-                        handleValuesChange();
-                      }}
-                      className="mt-1.5"
-                    >
-                      <option value="">None / Select university unit…</option>
-                      {masterLists.universityUnits.map(unit => (
-                        <option key={unit} value={unit}>
-                          {unit}
-                        </option>
-                      ))}
-                      <option value="__other__">Other (type manually)…</option>
-                    </SelectField>
-                  </div>
+                          searchPlaceholder="Search university units…"
+                          clearable
+                          footerAction={{
+                            label: 'Other (type manually)…',
+                            icon: <Pencil className="h-3.5 w-3.5 text-[color:var(--brand)]" />,
+                            onClick: () => {
+                              setUseCustomUnit(true);
+                              if (masterLists.universityUnits.includes(requesterValue)) {
+                                setRequesterValue('');
+                              }
+                              handleValuesChange();
+                            },
+                          }}
+                          className="mt-1.5"
+                        />
+                      </div>
 
-                  {(useCustomUnit ||
-                    (Boolean(requesterValue) &&
-                      !masterLists.universityUnits.includes(requesterValue))) && (
-                    <div>
-                      <FieldLabel htmlFor="requester_name">Custom Unit / Contact Name</FieldLabel>
-                      <input
-                        type="text"
-                        name="requester_name"
-                        id="requester_name"
-                        value={requesterValue}
-                        placeholder={categoryCfg.requesterPlaceholder}
-                        onChange={e => {
-                          setRequesterValue(e.target.value);
-                          handleValuesChange();
-                        }}
-                        className={cn(FIELD_INPUT_CLASS, 'mt-1.5')}
-                      />
+                      {isCustomUnitMode && (
+                        <div>
+                          <FieldLabel htmlFor="requester_name">Custom Unit / Contact Name</FieldLabel>
+                          <input
+                            type="text"
+                            name="requester_name"
+                            id="requester_name"
+                            value={requesterValue}
+                            placeholder={categoryCfg.requesterPlaceholder}
+                            onChange={e => {
+                              setRequesterValue(e.target.value);
+                              handleValuesChange();
+                            }}
+                            className={cn(FIELD_INPUT_CLASS, 'mt-1.5')}
+                          />
+                        </div>
+                      )}
                     </div>
-                  )}
-                </div>
-              )}
+                  );
+                })()}
 
               <div className="md:col-span-2">
                 <FieldLabel htmlFor="project_folder_url">Project Folder Link</FieldLabel>
@@ -467,27 +605,34 @@ export default function EditProjectDetails({
                 >
                   Faculty
                 </FieldLabel>
-                <SelectField
-                  name="faculty_id"
+                <SearchableSelect
                   id="faculty_id"
+                  name="faculty_id"
+                  required={categoryCfg.requireAcademicUnit}
+                  clearable={!categoryCfg.requireAcademicUnit}
                   value={selectedFaculty}
-                  onChange={e => {
-                    setSelectedFaculty(e.target.value);
+                  onChange={nextFac => {
+                    setSelectedFaculty(nextFac);
                     setSelectedProdi('');
+                    if (nextFac && selectedLecturerId) {
+                      const facNum = parseInt(nextFac, 10);
+                      const current = lecturerDirectory.find(l => String(l.id) === selectedLecturerId);
+                      if (current && !current.faculty_ids.includes(facNum)) {
+                        setSelectedLecturerId('');
+                      }
+                    }
                     handleValuesChange();
                   }}
-                  required={categoryCfg.requireAcademicUnit}
+                  options={masterLists.faculties.map(item => ({
+                    value: String(item.id),
+                    label: item.name,
+                  }))}
+                  placeholder={
+                    categoryCfg.requireAcademicUnit ? 'Select faculty…' : 'None / University-wide'
+                  }
+                  searchPlaceholder="Search faculties…"
                   className="mt-1.5"
-                >
-                  <option value="">
-                    {categoryCfg.requireAcademicUnit ? 'Select faculty…' : 'None / University-wide'}
-                  </option>
-                  {masterLists.faculties.map(item => (
-                    <option key={item.id} value={item.id}>
-                      {item.name}
-                    </option>
-                  ))}
-                </SelectField>
+                />
               </div>
 
               <div>
@@ -498,57 +643,78 @@ export default function EditProjectDetails({
                 >
                   Study Program
                 </FieldLabel>
-                <SelectField
-                  name="prodi_id"
+                <SearchableSelect
                   id="prodi_id"
-                  value={selectedProdi}
+                  name="prodi_id"
+                  required={categoryCfg.requireAcademicUnit}
+                  clearable={!categoryCfg.requireAcademicUnit}
                   disabled={!selectedFaculty}
-                  onChange={e => {
-                    setSelectedProdi(e.target.value);
+                  value={selectedProdi}
+                  onChange={val => {
+                    setSelectedProdi(val);
                     handleValuesChange();
                   }}
-                  required={categoryCfg.requireAcademicUnit}
+                  options={prodiOptions}
+                  placeholder={!selectedFaculty ? 'Select a faculty first' : 'Select a program…'}
+                  searchPlaceholder="Search study programs…"
                   className="mt-1.5"
-                >
-                  <option value="">Select a program…</option>
-                  {filteredProdi.map(item => (
-                    <option key={item.id} value={item.id}>
-                      {item.name}
-                    </option>
-                  ))}
-                </SelectField>
+                />
               </div>
 
               <div className="md:col-span-2">
-                <FieldLabel
-                  htmlFor="lecturer_id"
-                  required={categoryCfg.requireAcademicUnit}
-                  hint={!categoryCfg.requireAcademicUnit ? '(optional)' : undefined}
-                >
-                  Lecturer
-                </FieldLabel>
-                <SelectField
-                  name="lecturer_id"
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <FieldLabel
+                    htmlFor="lecturer_id"
+                    required={categoryCfg.requireAcademicUnit}
+                    hint={!categoryCfg.requireAcademicUnit ? '(optional)' : undefined}
+                  >
+                    {selectedFaculty || categoryCfg.requireAcademicUnit
+                      ? 'Lecturer'
+                      : 'Requested By / Contact Person'}
+                  </FieldLabel>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setModalInitialName('');
+                      setIsLecturerModalOpen(true);
+                    }}
+                    className={BRAND_GHOST_BUTTON_CLASS}
+                  >
+                    <PlusCircle className="h-4 w-4" />
+                    {selectedFaculty || categoryCfg.requireAcademicUnit
+                      ? 'New Lecturer'
+                      : 'New Contact'}
+                  </button>
+                </div>
+                <LecturerCombobox
                   id="lecturer_id"
-                  defaultValue={project.lecturer_id ? String(project.lecturer_id) : ''}
-                  disabled={!selectedFaculty || isLoadingLecturers}
-                  onChange={handleValuesChange}
+                  name="lecturer_id"
+                  entityLabel={
+                    selectedFaculty || categoryCfg.requireAcademicUnit ? 'lecturer' : 'person'
+                  }
+                  lecturers={lecturerDirectory.filter(
+                    l => l.is_active !== false || String(l.id) === selectedLecturerId,
+                  )}
+                  selectedFacultyId={selectedFaculty ? parseInt(selectedFaculty, 10) : null}
+                  selectedFacultyName={
+                    masterLists.faculties.find(f => String(f.id) === selectedFaculty)?.name
+                  }
+                  selectedUnitId={selectedUnitObj?.id ?? null}
+                  selectedUnitName={selectedUnitObj?.name}
+                  value={selectedLecturerId}
+                  onChange={val => {
+                    setSelectedLecturerId(val);
+                    handleValuesChange();
+                  }}
+                  onLinkAndSelect={handleLinkAndSelectLecturer}
+                  onCreateNew={initial => {
+                    setModalInitialName(initial);
+                    setIsLecturerModalOpen(true);
+                  }}
                   required={categoryCfg.requireAcademicUnit}
+                  disabled={categoryCfg.requireAcademicUnit && !selectedFaculty && !selectedLecturerId}
                   className="mt-1.5"
-                >
-                  <option value="">
-                    {isLoadingLecturers
-                      ? 'Loading…'
-                      : !selectedFaculty
-                        ? 'Select a faculty first'
-                        : 'Select lecturer…'}
-                  </option>
-                  {filteredLecturers.map(item => (
-                    <option key={item.id} value={item.id}>
-                      {item.name}
-                    </option>
-                  ))}
-                </SelectField>
+                />
               </div>
 
               <div className="md:col-span-2">
@@ -716,14 +882,40 @@ export default function EditProjectDetails({
           variant="warning"
           confirmText="Discard"
         />
+
+        {isLecturerModalOpen && (
+          <AddLecturerModal
+            faculties={masterLists.faculties}
+            universityUnits={masterLists.universityUnitOptions}
+            defaultFacultyId={selectedFaculty || undefined}
+            defaultUnitId={selectedUnitObj ? String(selectedUnitObj.id) : undefined}
+            entityMode={
+              selectedFaculty || categoryCfg.requireAcademicUnit ? 'lecturer' : 'contact'
+            }
+            initialName={modalInitialName}
+            onClose={() => {
+              setIsLecturerModalOpen(false);
+              setModalInitialName('');
+            }}
+            onLecturerAdded={added => {
+              if (added) {
+                upsertDirectoryLecturer(added);
+                setSelectedLecturerId(String(added.id));
+                setIsDirty(true);
+              }
+            }}
+          />
+        )}
       </>
     );
   }
 
   // --- COMPACT READ-ONLY VIEW ---
+  const resolvedFacultyName =
+    project.faculties?.name ?? project.prodi?.faculties?.name ?? null;
   const showAcademicFields =
-    categoryCfg.requireAcademicUnit ||
-    Boolean(project.prodi?.faculties?.name || project.prodi?.name || project.lecturers?.name);
+    Boolean(resolvedFacultyName || project.prodi?.name) ||
+    (categoryCfg.requireAcademicUnit && !project.requester_name);
 
   return (
     <FormSectionCard
@@ -758,12 +950,18 @@ export default function EditProjectDetails({
         {project.requester_name && (
           <CompactDetail label={categoryCfg.requesterLabel} value={project.requester_name} />
         )}
-        {showAcademicFields && (
+        {showAcademicFields ? (
           <>
-            <CompactDetail label="Faculty" value={project.prodi?.faculties?.name} />
-            <CompactDetail label="Study Program" value={project.prodi?.name} />
+            <CompactDetail label="Faculty" value={resolvedFacultyName} />
+            {(project.prodi?.name || categoryCfg.requireAcademicUnit) && (
+              <CompactDetail label="Study Program" value={project.prodi?.name} />
+            )}
             <CompactDetail label="Lecturer" value={project.lecturers?.name} />
           </>
+        ) : (
+          project.lecturers?.name && (
+            <CompactDetail label="Contact Person" value={project.lecturers.name} />
+          )
         )}
       </dl>
 

@@ -45,6 +45,47 @@ export async function updateUserDefaultRole(userId: string, defaultRole: string 
     return { success: true, message: 'Default specialty updated.' };
 }
 
+export async function setUserActiveStatus(userId: string, isActive: boolean) {
+    const supabase = await createClient();
+    const { data: { user } } = await supabase.auth.getUser();
+    if (!user) return { success: false, message: 'Not logged in.' };
+
+    const { data: adminProfile } = await supabase
+        .from('profiles')
+        .select('role')
+        .eq('id', user.id)
+        .single();
+    if (adminProfile?.role !== 'Admin') {
+        return { success: false, message: 'Unauthorized.' };
+    }
+    if (userId === user.id && !isActive) {
+        return { success: false, message: 'You cannot deactivate your own Admin account.' };
+    }
+
+    // When deactivating, also clear default_project_role so a departed specialist is never auto-tagged.
+    const payload: Record<string, boolean | null> = isActive
+        ? { is_active: true }
+        : { is_active: false, default_project_role: null };
+
+    const { error } = await supabase
+        .from('profiles')
+        .update(payload)
+        .eq('id', userId);
+
+    if (error) {
+        console.error('Error toggling user active status:', error);
+        return { success: false, message: error.message };
+    }
+
+    revalidatePath('/admin/users');
+    revalidatePath('/projects/new');
+    revalidatePath('/workload');
+    return {
+        success: true,
+        message: isActive ? 'User reactivated.' : 'User deactivated. Past KPIs are preserved.',
+    };
+}
+
 export async function deleteUser(userId: string) {
     // ... (keep existing implementation)
     const supabase = await createClient();

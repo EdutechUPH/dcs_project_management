@@ -13,8 +13,15 @@ import {
   BRAND_BUTTON_CLASS,
   FIELD_INPUT_CLASS,
   FieldLabel,
-  SelectField,
 } from '@/components/projects/FormPrimitives';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select';
+import { SearchableSelect } from '@/components/ui/searchable-select';
 
 type VideoEditFormProps = {
   video: Video;
@@ -25,13 +32,13 @@ type VideoEditFormProps = {
   onDirtyChange?: (isDirty: boolean) => void;
 };
 
-const videoStatuses = [
-  'Requested',
-  'Scheduled for Taping',
-  'Audio Editing',
-  'Video Editing',
-  'Review',
-  'Done',
+const videoStatusOptions = [
+  { value: 'Requested', dotClass: 'bg-slate-400' },
+  { value: 'Scheduled for Taping', dotClass: 'bg-indigo-500' },
+  { value: 'Audio Editing', dotClass: 'bg-purple-500' },
+  { value: 'Video Editing', dotClass: 'bg-blue-500' },
+  { value: 'Review', dotClass: 'bg-amber-500' },
+  { value: 'Done', dotClass: 'bg-emerald-500' },
 ];
 const languageOptions = ['Indonesian', 'English', 'Others'];
 
@@ -53,6 +60,8 @@ export default function VideoEditForm({
 
   // Editing credit is read from this video's own editor (AI_README §8), so a change here
   // silently moves who gets credited for it. Tracked in state to warn before saving.
+  const [videoStatus, setVideoStatus] = useState(video.status);
+  const [language, setLanguage] = useState(video.language || 'Indonesian');
   const [editorId, setEditorId] = useState(video.main_editor_id || projectMainEditorId || '');
   const [showEditorConfirm, setShowEditorConfirm] = useState(false);
 
@@ -156,16 +165,30 @@ export default function VideoEditForm({
           {/* Status */}
           <div>
             <FieldLabel>Status</FieldLabel>
-            <SelectField
-              name="status"
-              defaultValue={video.status}
-              className="mt-1.5 bg-white"
-              onChange={handleFieldChange}
-            >
-              {videoStatuses.map(status => (
-                <option key={status}>{status}</option>
-              ))}
-            </SelectField>
+            <input type="hidden" name="status" value={videoStatus} />
+            <div className="mt-1.5">
+              <Select
+                value={videoStatus}
+                onValueChange={val => {
+                  setVideoStatus(val);
+                  handleFieldChange();
+                }}
+              >
+                <SelectTrigger className="h-11 bg-white text-[15px] font-medium">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {videoStatusOptions.map(status => (
+                    <SelectItem key={status.value} value={status.value}>
+                      <span className="inline-flex items-center gap-2">
+                        <span className={cn('h-2 w-2 rounded-full', status.dotClass)} aria-hidden />
+                        {status.value}
+                      </span>
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
           </div>
 
           {/* Per-video Due Date */}
@@ -187,26 +210,41 @@ export default function VideoEditForm({
           {/* Main Editor */}
           <div className="md:col-span-2">
             <FieldLabel>Main Editor</FieldLabel>
-            <SelectField
+            <SearchableSelect
               name="main_editor_id"
               value={editorId}
-              className="mt-1.5 bg-white"
-              onChange={e => {
-                setEditorId(e.target.value);
+              onChange={val => {
+                setEditorId(val);
                 handleFieldChange();
               }}
-            >
-              <option value="">Unassigned</option>
-              {groupedProfiles(profiles).map(group => (
-                <optgroup key={group.label} label={group.label}>
-                  {group.profiles.map(profile => (
-                    <option key={profile.id} value={profile.id}>
-                      {profile.full_name}
-                    </option>
-                  ))}
-                </optgroup>
-              ))}
-            </SelectField>
+              clearable
+              placeholder="Unassigned"
+              searchPlaceholder="Search team members…"
+              triggerClassName="bg-white"
+              className="mt-1.5"
+              groups={groupedProfiles(
+                profiles.filter(p => p.is_active !== false || p.id === originalEditorId),
+              ).map(group => ({
+                label: group.label,
+                labelClassName:
+                  group.label === 'Digital Content Specialists'
+                    ? 'bg-blue-50/70 text-blue-800'
+                    : group.label === 'Instructional Designers'
+                      ? 'bg-purple-50/70 text-purple-800'
+                      : 'bg-amber-50/70 text-amber-800',
+                options: group.profiles.map(profile => ({
+                  value: profile.id,
+                  label: profile.full_name,
+                  badge: profile.is_active === false ? 'Former staff' : undefined,
+                  dotClass:
+                    profile.role === 'Digital Content Specialist'
+                      ? 'bg-blue-500'
+                      : profile.role === 'Instructional Designer'
+                        ? 'bg-purple-500'
+                        : 'bg-amber-500',
+                })),
+              }))}
+            />
             {divergesFromProject ? (
               <p className="mt-1 text-xs font-medium text-amber-800">
                 Overrides the project&rsquo;s main editor ({nameOf(projectMainEditorId!)}). This
@@ -223,16 +261,27 @@ export default function VideoEditForm({
           {/* Language */}
           <div>
             <FieldLabel>Language</FieldLabel>
-            <SelectField
-              name="language"
-              defaultValue={video.language || 'Indonesian'}
-              className="mt-1.5 bg-white"
-              onChange={handleFieldChange}
-            >
-              {languageOptions.map(lang => (
-                <option key={lang}>{lang}</option>
-              ))}
-            </SelectField>
+            <input type="hidden" name="language" value={language} />
+            <div className="mt-1.5">
+              <Select
+                value={language}
+                onValueChange={val => {
+                  setLanguage(val);
+                  handleFieldChange();
+                }}
+              >
+                <SelectTrigger className="h-11 bg-white text-[15px] font-medium">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {languageOptions.map(lang => (
+                    <SelectItem key={lang} value={lang}>
+                      {lang}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
           </div>
 
           {/* Video Link */}

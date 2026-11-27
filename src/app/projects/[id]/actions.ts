@@ -68,20 +68,33 @@ export async function updateProjectDetails(projectId: number, formData: FormData
   };
   const design_specs = Object.keys(designSpecsCandidate).length > 0 ? designSpecsCandidate : null;
 
+  const course_name = ((formData.get('course_name') as string | null) ?? '').trim();
+  const term_id = toNullableId(formData.get('term_id'));
+  const faculty_id = toNullableId(formData.get('faculty_id'));
+  const prodi_id = toNullableId(formData.get('prodi_id'));
+  const lecturer_id = toNullableId(formData.get('lecturer_id'));
+
+  if (!course_name || !term_id) {
+    return { error: 'Please fill in the project title and academic term.' };
+  }
+  if (categoryCfg.requireAcademicUnit && (!faculty_id || !prodi_id || !lecturer_id)) {
+    return { error: 'Please select a faculty, study program, and lecturer for this category.' };
+  }
+
   const baseProjectData = {
-    course_name: formData.get('course_name') as string,
+    course_name,
     project_category,
     work_scope,
     project_type: deriveLegacyProjectType(project_category, work_scope),
     requester_name: (formData.get('requester_name') as string | null)?.trim() || null,
     taping_date: rawTapingDate ? new Date(`${rawTapingDate}T00:00:00`).toISOString() : null,
-    term_id: toNullableId(formData.get('term_id')),
-    faculty_id: toNullableId(formData.get('faculty_id')),
-    prodi_id: toNullableId(formData.get('prodi_id')),
-    lecturer_id: toNullableId(formData.get('lecturer_id')),
-    notes: formData.get('notes') as string,
-    due_date: formData.get('due_date') as string,
-    project_folder_url: formData.get('project_folder_url') as string,
+    term_id,
+    faculty_id,
+    prodi_id,
+    lecturer_id,
+    notes: ((formData.get('notes') as string | null) ?? '').trim() || null,
+    due_date: (formData.get('due_date') as string | null) || null,
+    project_folder_url: ((formData.get('project_folder_url') as string | null) ?? '').trim() || null,
   };
 
   const hasDesignFields = formData.has('design_fields_present');

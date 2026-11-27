@@ -3,13 +3,23 @@
 import { useState, useTransition } from 'react';
 import { Check, Loader2, Pencil, Trash2, X } from 'lucide-react';
 import { toast } from 'sonner';
-import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
+import ConfirmationModal from '@/components/ConfirmationModal';
+import { FIELD_INPUT_CLASS } from '@/components/projects/FormPrimitives';
+import { cn } from '@/lib/utils';
 import { deleteUniversityUnit, updateUniversityUnit } from './actions';
 
-export function UniversityUnitRow({ item }: { item: { id: number; name: string } }) {
+export function UniversityUnitRow({
+  item,
+  contactCount = 0,
+  projectCount = 0,
+}: {
+  item: { id: number; name: string };
+  contactCount?: number;
+  projectCount?: number;
+}) {
   const [editing, setEditing] = useState(false);
   const [name, setName] = useState(item.name);
+  const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   const [isPending, startTransition] = useTransition();
 
   const handleSave = () => {
@@ -33,14 +43,8 @@ export function UniversityUnitRow({ item }: { item: { id: number; name: string }
     });
   };
 
-  const handleDelete = () => {
-    if (
-      !confirm(
-        `Remove "${item.name}" from University Units? Existing projects keep their saved unit name.`,
-      )
-    ) {
-      return;
-    }
+  const handleConfirmDelete = () => {
+    setShowDeleteConfirm(false);
     startTransition(async () => {
       const res = await deleteUniversityUnit(item.id);
       if (res?.error) {
@@ -53,8 +57,8 @@ export function UniversityUnitRow({ item }: { item: { id: number; name: string }
 
   if (editing) {
     return (
-      <li className="flex items-center gap-2 bg-slate-50/70 px-4 py-2.5">
-        <Input
+      <li className="flex items-center gap-2 bg-[var(--brand-soft)]/60 px-4 py-2.5">
+        <input
           value={name}
           onChange={e => setName(e.target.value)}
           onKeyDown={e => {
@@ -67,69 +71,79 @@ export function UniversityUnitRow({ item }: { item: { id: number; name: string }
             }
           }}
           disabled={isPending}
-          className="h-8 text-sm"
+          className={cn(FIELD_INPUT_CLASS, 'h-9 bg-white py-1.5 text-sm')}
           autoFocus
         />
-        <Button
+        <button
           type="button"
-          size="sm"
-          variant="ghost"
           disabled={isPending}
           onClick={handleSave}
-          className="h-8 w-8 p-0 text-emerald-700 hover:bg-emerald-50"
           aria-label="Save name"
+          className="inline-flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-lg bg-emerald-600 text-white hover:bg-emerald-700 disabled:opacity-50"
         >
           {isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Check className="h-4 w-4" />}
-        </Button>
-        <Button
+        </button>
+        <button
           type="button"
-          size="sm"
-          variant="ghost"
           disabled={isPending}
           onClick={() => {
             setName(item.name);
             setEditing(false);
           }}
-          className="h-8 w-8 p-0 text-slate-500 hover:bg-slate-200/70"
           aria-label="Cancel"
+          className="inline-flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-lg border border-slate-300 bg-white text-slate-500 hover:bg-slate-100"
         >
           <X className="h-4 w-4" />
-        </Button>
+        </button>
       </li>
     );
   }
 
   return (
-    <li className="flex items-center justify-between px-4 py-3 hover:bg-gray-50">
-      <span className="text-sm font-medium text-gray-900">{item.name}</span>
-      <div className="flex items-center gap-1">
-        <Button
-          type="button"
-          variant="ghost"
-          size="sm"
-          disabled={isPending}
-          onClick={() => setEditing(true)}
-          className="h-8 w-8 p-0 text-gray-500 hover:bg-gray-100 hover:text-gray-900"
-          aria-label={`Rename ${item.name}`}
-        >
-          <Pencil className="h-3.5 w-3.5" />
-        </Button>
-        <Button
-          type="button"
-          variant="ghost"
-          size="sm"
-          disabled={isPending}
-          onClick={handleDelete}
-          className="h-8 w-8 p-0 text-red-500 hover:bg-red-50 hover:text-red-700"
-          aria-label={`Delete ${item.name}`}
-        >
-          {isPending ? (
-            <Loader2 className="h-3.5 w-3.5 animate-spin" />
-          ) : (
-            <Trash2 className="h-3.5 w-3.5" />
-          )}
-        </Button>
-      </div>
-    </li>
+    <>
+      <li className="flex items-center justify-between gap-3 px-4 py-3 transition-colors hover:bg-slate-50/80">
+        <div className="min-w-0 flex-1">
+          <p className="truncate text-sm font-semibold text-slate-900">{item.name}</p>
+          <p className="mt-0.5 text-xs text-slate-500">
+            {contactCount} {contactCount === 1 ? 'contact' : 'contacts'} · {projectCount}{' '}
+            {projectCount === 1 ? 'project' : 'projects'}
+          </p>
+        </div>
+        <div className="flex shrink-0 items-center gap-1">
+          <button
+            type="button"
+            disabled={isPending}
+            onClick={() => setEditing(true)}
+            aria-label={`Rename ${item.name}`}
+            className="inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-lg text-slate-500 transition-colors hover:bg-[var(--brand-soft)] hover:text-[color:var(--brand-ink)]"
+          >
+            <Pencil className="h-3.5 w-3.5" />
+          </button>
+          <button
+            type="button"
+            disabled={isPending}
+            onClick={() => setShowDeleteConfirm(true)}
+            aria-label={`Delete ${item.name}`}
+            className="inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-lg text-slate-400 transition-colors hover:bg-red-50 hover:text-red-600"
+          >
+            {isPending ? (
+              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+            ) : (
+              <Trash2 className="h-3.5 w-3.5" />
+            )}
+          </button>
+        </div>
+      </li>
+
+      <ConfirmationModal
+        isOpen={showDeleteConfirm}
+        onClose={() => setShowDeleteConfirm(false)}
+        onConfirm={handleConfirmDelete}
+        title={`Remove "${item.name}"?`}
+        variant="danger"
+        confirmText="Remove Unit"
+        description="Existing projects keep their saved unit name. Future project pickers will no longer list this unit."
+      />
+    </>
   );
 }

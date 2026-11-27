@@ -19,15 +19,44 @@ export async function middleware(request: NextRequest) {
   }
 
   if (user) {
-    // Fetch profile for the logged-in user
-    const { data: profile } = await supabase
+    // Fetch profile for the logged-in user (graceful fallback if `is_active` migration isn't applied yet)
+    const profileRes = await supabase
       .from('profiles')
-      .select('full_name, role')
+      .select('full_name, role, is_active')
       .eq('id', user.id)
       .single();
 
+    const profile =
+      profileRes.error?.code === '42703'
+        ? {
+            ...(
+              await supabase
+                .from('profiles')
+                .select('full_name, role')
+                .eq('id', user.id)
+                .single()
+            ).data,
+            is_active: true,
+          }
+        : profileRes.data;
+
     const role = profile?.role;
+    const isActive = profile?.is_active !== false;
     const isPendingPage = request.nextUrl.pathname === '/pending-approval';
+    const isDisabledPage = request.nextUrl.pathname === '/account-disabled';
+
+    // 0. DEACTIVATED ACCOUNT CHECK
+    // Former / moved team members keep their historical KPI records but are blocked from the app.
+    if (!isActive) {
+      if (!isDisabledPage && !isOnPublicRoute) {
+        return NextResponse.redirect(new URL('/account-disabled', request.url));
+      }
+      return response;
+    }
+
+    if (isActive && isDisabledPage) {
+      return NextResponse.redirect(new URL('/', request.url));
+    }
 
     // 1. PENDING APPROVAL CHECK
     // If user has no role (or is explicitly "Pending" if we had that status), block access.

@@ -4,6 +4,8 @@ import { ArrowLeft } from 'lucide-react';
 import { createClient } from '@/lib/supabase/server';
 import { getYearScope } from '@/lib/academic-year';
 import { DEFAULT_DESIGN_TYPES, DEFAULT_UNIVERSITY_UNITS } from '@/lib/project-categories';
+import { cleanEmail, cleanText } from '@/lib/normalize';
+import { type LecturerDirectoryItem } from '@/lib/types';
 import ProjectRequestForm, { type TermOption } from './ProjectRequestForm';
 import { TYPE } from '@/components/projects/FormPrimitives';
 
@@ -20,6 +22,7 @@ export default async function NewProjectPage() {
     profilesRes,
     designTypesRes,
     universityUnitsRes,
+    lecturersRes,
   ] = await Promise.all([
     supabase.auth.getUser(),
     getYearScope(supabase),
@@ -27,10 +30,16 @@ export default async function NewProjectPage() {
     supabase.from('prodi').select('id, name, faculty_id').order('name'),
     supabase
       .from('profiles')
-      .select('id, full_name, role, default_project_role')
+      .select('id, full_name, role, default_project_role, is_active')
       .order('full_name'),
     supabase.from('design_types').select('id, name').order('name'),
     supabase.from('university_units').select('id, name').order('name'),
+    supabase
+      .from('lecturers')
+      .select(
+        'id, name, email, is_active, lecturer_faculty_join(faculty_id, faculties(name, short_name)), lecturer_unit_join(university_unit_id, university_units(name))',
+      )
+      .order('name'),
   ]);
 
   const designTypes: string[] =
@@ -38,21 +47,80 @@ export default async function NewProjectPage() {
       ? [...DEFAULT_DESIGN_TYPES]
       : designTypesRes.data.map(d => d.name);
 
-  const universityUnits: string[] =
-    universityUnitsRes.error || !universityUnitsRes.data || universityUnitsRes.data.length === 0
-      ? [...DEFAULT_UNIVERSITY_UNITS]
-      : universityUnitsRes.data.map(u => u.name);
+  const universityUnitOptions: { id: number; name: string }[] =
+    !universityUnitsRes.error && universityUnitsRes.data ? universityUnitsRes.data : [];
 
-  // Graceful fallback if `db_schema_default_project_role.sql` hasn't been applied yet (code 42703)
-  const profiles =
+  const universityUnits: string[] =
+    universityUnitOptions.length > 0
+      ? universityUnitOptions.map(u => u.name)
+      : [...DEFAULT_UNIVERSITY_UNITS];
+
+  type RawLecturerRow = {
+    id: number;
+    name: string;
+    email: string | null;
+    is_active?: boolean | null;
+    lecturer_faculty_join?: {
+      faculty_id: number;
+      faculties: { name: string; short_name?: string | null } | null;
+    }[] | null;
+    lecturer_unit_join?: {
+      university_unit_id: number;
+      university_units: { name: string } | null;
+    }[] | null;
+  };
+  const rawLecturers: RawLecturerRow[] = lecturersRes.error
+    ? (await (async () => {
+        const withActive = await supabase
+          .from('lecturers')
+          .select('id, name, email, is_active, lecturer_faculty_join(faculty_id, faculties(name, short_name))')
+          .order('name');
+        if (!withActive.error) {
+          return (withActive.data as unknown as RawLecturerRow[] | null) ?? [];
+        }
+        const basic = await supabase
+          .from('lecturers')
+          .select('id, name, email, lecturer_faculty_join(faculty_id, faculties(name, short_name))')
+          .order('name');
+        return (basic.data as unknown as RawLecturerRow[] | null) ?? [];
+      })())
+    : ((lecturersRes.data ?? []) as unknown as RawLecturerRow[]);
+
+  // Only active lecturers/contacts appear in `/projects/new` pickers (archived records remain on past projects)
+  const allLecturers: LecturerDirectoryItem[] = rawLecturers
+    .filter(row => row.is_active !== false)
+    .map(row => {
+      const facultyJoins = row.lecturer_faculty_join ?? [];
+      const unitJoins = row.lecturer_unit_join ?? [];
+      return {
+        id: row.id,
+        name: cleanText(row.name),
+        email: cleanEmail(row.email),
+        is_active: row.is_active ?? true,
+        faculty_ids: facultyJoins.map(j => j.faculty_id).filter(n => Number.isFinite(n)),
+        faculty_names: facultyJoins
+          .map(j => j.faculties?.short_name || j.faculties?.name)
+          .filter((s): s is string => Boolean(s)),
+        unit_ids: unitJoins.map(j => j.university_unit_id).filter(n => Number.isFinite(n)),
+        unit_names: unitJoins
+          .map(j => j.university_units?.name)
+          .filter((s): s is string => Boolean(s)),
+      };
+    });
+
+  // Graceful fallback if `default_project_role` or `is_active` migration hasn't been applied yet (code 42703)
+  const rawProfiles =
     profilesRes.error?.code === '42703'
       ? (
           await supabase
             .from('profiles')
             .select('id, full_name, role')
             .order('full_name')
-        ).data?.map(p => ({ ...p, default_project_role: null })) ?? []
+        ).data?.map(p => ({ ...p, default_project_role: null, is_active: true })) ?? []
       : profilesRes.data ?? [];
+
+  // Only active staff appear in `/projects/new` team pickers and sole-specialist auto-tagging
+  const profiles = rawProfiles.filter(p => p.is_active !== false);
 
   // If the signed-in user is an Instructional Designer, pre-fill them in Team Members
   // as the project's Instructional Designer (editable/removable before submitting).
@@ -120,9 +188,11 @@ export default async function NewProjectPage() {
           defaultTermId={defaultTermId}
           faculties={faculties ?? []}
           prodi={prodi ?? []}
+          lecturers={allLecturers}
           profiles={profiles ?? []}
           designTypes={designTypes}
           universityUnits={universityUnits}
+          universityUnitOptions={universityUnitOptions}
           initialAssignments={initialAssignments}
         />
       </div>

@@ -2,6 +2,7 @@
 
 import { createClient } from '@/lib/supabase/server';
 import { revalidatePath } from 'next/cache';
+import { cleanText } from '@/lib/normalize';
 
 async function requireAdmin() {
   const supabase = await createClient();
@@ -25,8 +26,15 @@ export async function addUniversityUnit(formData: FormData) {
   const { supabase, error: authError } = await requireAdmin();
   if (authError) return { error: authError };
 
-  const name = (formData.get('name') as string | null)?.trim() ?? '';
+  const name = cleanText(formData.get('name') as string | null);
   if (!name) return { error: 'Please enter a unit name.' };
+
+  const { data: existing } = await supabase
+    .from('university_units')
+    .select('id')
+    .ilike('name', name)
+    .maybeSingle();
+  if (existing) return { error: `"${name}" already exists.` };
 
   const { error } = await supabase.from('university_units').insert({ name });
   if (error) {

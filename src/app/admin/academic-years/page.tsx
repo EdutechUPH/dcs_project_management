@@ -6,7 +6,9 @@
 // dashboard with nothing on screen to explain why. Creating a term is now only reachable
 // from inside a year.
 import Link from 'next/link';
+import { ArrowLeft } from 'lucide-react';
 import { createClient } from '@/lib/supabase/server';
+import { TYPE } from '@/components/projects/FormPrimitives';
 import AcademicYearManager, { type YearRow } from './AcademicYearManager';
 import OrphanTerms, { type OrphanTerm } from './OrphanTerms';
 
@@ -110,21 +112,28 @@ export default async function AcademicYearsPage() {
         .map(t => ({ id: t.id, name: t.name, projectCount: projectsPerTerm.get(t.id) ?? 0 }));
 
     return (
-        <div className="space-y-10">
-            <div>
-                <Link href="/admin" className="text-sm text-gray-500 hover:text-gray-800">← Back to Admin</Link>
-                <h1 className="mt-2 text-3xl font-bold tracking-tight text-gray-900">
+        <div className="space-y-6">
+            <div className="border-b border-slate-200/90 pb-5">
+                <Link
+                    href="/admin"
+                    className="inline-flex items-center gap-1.5 text-sm font-medium text-slate-500 transition-colors hover:text-slate-900"
+                >
+                    <ArrowLeft className="h-4 w-4" />
+                    Back to Admin
+                </Link>
+                <h1 className={`mt-2 ${TYPE.pageTitle}`}>
                     Academic Years &amp; Terms
                 </h1>
-                <p className="mt-1.5 text-sm text-gray-500">
+                <p className={`mt-1 ${TYPE.pageSubtitle}`}>
                     Terms are created inside the year they belong to, and the active year is what the
                     dashboard, analytics and workload report on by default.
                 </p>
             </div>
 
-            <OrphanTerms terms={orphans} years={years.map(y => ({ id: y.id, name: y.name }))} />
-
-            <AcademicYearManager years={yearRows} />
+            <div className="rounded-2xl border border-slate-300/80 bg-white p-6 shadow-sm space-y-8">
+                <OrphanTerms terms={orphans} years={years.map(y => ({ id: y.id, name: y.name }))} />
+                <AcademicYearManager years={yearRows} />
+            </div>
         </div>
     );
 }
