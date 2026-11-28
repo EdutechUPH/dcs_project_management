@@ -420,16 +420,35 @@ export function resolveUniqueAutoRoleOwners(
 
 /** Fallback Graphic Design subcategories used only if `design_types` table is not yet migrated. */
 export const DEFAULT_DESIGN_TYPES: readonly string[] = [
-  'Poster',
-  'Flyer',
-  'Newsletter',
-  'Social Media Post',
-  'Thumbnail',
-  'Banner / Backdrop',
-  'Certificate',
+  'Presentation Template',
+  'e-Book / e-Module',
+  'Flyer / Poster',
   'Infographic',
-  'Presentation Slides',
+  'Website',
+  'Newsletter',
+  'Certificate',
+  'Course Card',
+  'Other Graphic Design',
 ];
+
+/**
+ * Orders Graphic Design subcategories cleanly: canonical items in their preferred order,
+ * any custom admin-added items alphabetically next, and "Other ..." always pinned last.
+ */
+export function sortDesignTypes(names: readonly string[]): string[] {
+  const rank = new Map(DEFAULT_DESIGN_TYPES.map((n, i) => [n.toLowerCase(), i]));
+  return [...names].sort((a, b) => {
+    const aOther = /^other\b/i.test(a.trim());
+    const bOther = /^other\b/i.test(b.trim());
+    if (aOther !== bOther) return aOther ? 1 : -1;
+    const ra = rank.get(a.toLowerCase());
+    const rb = rank.get(b.toLowerCase());
+    if (ra != null && rb != null) return ra - rb;
+    if (ra != null) return -1;
+    if (rb != null) return 1;
+    return a.localeCompare(b);
+  });
+}
 
 export const DESIGN_OUTPUT_MEDIA = ['Digital', 'Print', 'Digital & Print'] as const;
 export type DesignOutputMedium = (typeof DESIGN_OUTPUT_MEDIA)[number];

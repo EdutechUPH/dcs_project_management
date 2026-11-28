@@ -3,7 +3,11 @@ import Link from 'next/link';
 import { ArrowLeft } from 'lucide-react';
 import { createClient } from '@/lib/supabase/server';
 import { getYearScope } from '@/lib/academic-year';
-import { DEFAULT_DESIGN_TYPES, DEFAULT_UNIVERSITY_UNITS } from '@/lib/project-categories';
+import {
+  DEFAULT_DESIGN_TYPES,
+  DEFAULT_UNIVERSITY_UNITS,
+  sortDesignTypes,
+} from '@/lib/project-categories';
 import { cleanEmail, cleanText } from '@/lib/normalize';
 import { type LecturerDirectoryItem } from '@/lib/types';
 import ProjectRequestForm, { type TermOption } from './ProjectRequestForm';
@@ -45,7 +49,7 @@ export default async function NewProjectPage() {
   const designTypes: string[] =
     designTypesRes.error || !designTypesRes.data || designTypesRes.data.length === 0
       ? [...DEFAULT_DESIGN_TYPES]
-      : designTypesRes.data.map(d => d.name);
+      : sortDesignTypes(designTypesRes.data.map(d => d.name));
 
   const universityUnitOptions: { id: number; name: string }[] =
     !universityUnitsRes.error && universityUnitsRes.data ? universityUnitsRes.data : [];

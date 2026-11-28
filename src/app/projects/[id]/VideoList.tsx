@@ -8,6 +8,7 @@ import {
   Calendar,
   CalendarClock,
   Check,
+  CheckCircle2,
   ChevronDown,
   Clock,
   ExternalLink,
@@ -15,6 +16,7 @@ import {
   Headphones,
   History as HistoryIcon,
   Lock,
+  MessageSquarePlus,
   MoreHorizontal,
   Pencil,
   Plus,
@@ -28,6 +30,8 @@ import { toast } from 'sonner';
 import {
   addVideoToProject,
   deleteVideo,
+  internalApproveVideo,
+  internalRequestRevision,
   moveVideo,
   quickUpdateVideoStatus,
   toggleVideoAudioDone,
@@ -132,6 +136,14 @@ export default function VideoList({
   const [submittingCompletion, setSubmittingCompletion] = useState(false);
 
   const [expandedNotes, setExpandedNotes] = useState<Record<number, boolean>>({});
+  // ID / Admin internal feedback modal state
+  const [feedbackModal, setFeedbackModal] = useState<{
+    video: Video;
+    notes: string;
+    needsAudioFix: boolean;
+  } | null>(null);
+  const [submittingFeedback, setSubmittingFeedback] = useState(false);
+
   const [confirmModal, setConfirmModal] = useState<{
     isOpen: boolean;
     title: string;
@@ -191,6 +203,7 @@ export default function VideoList({
     isProjectId;
 
   const canToggleAudio = isAdmin || isGlobalId || isProjectSoundEngineer;
+  const canGiveIdFeedback = isAdmin || isGlobalId || isProjectId;
 
   const isSoundEngineerOnly =
     !isAdmin &&
@@ -314,14 +327,51 @@ export default function VideoList({
     else toast.success(next ? 'Audio marked as done' : 'Audio marked as pending');
   };
 
+  const handleSubmitInternalFeedback = async () => {
+    if (!feedbackModal) return;
+    const trimmed = feedbackModal.notes.trim();
+    if (!trimmed) {
+      toast.error('Please write your feedback notes before sending.');
+      return;
+    }
+    setSubmittingFeedback(true);
+    const fd = new FormData();
+    fd.append('videoId', String(feedbackModal.video.id));
+    fd.append('projectId', String(projectId));
+    fd.append('revisionNotes', trimmed);
+    if (feedbackModal.needsAudioFix) fd.append('needsAudioFix', 'true');
+
+    const res = await internalRequestRevision(fd);
+    setSubmittingFeedback(false);
+    if (res && 'error' in res && res.error) {
+      toast.error(res.error);
+    } else {
+      toast.success('Internal revision feedback sent to editor');
+      setFeedbackModal(null);
+    }
+  };
+
+  const handleInternalApprove = async (video: Video) => {
+    setSubmittingFeedback(true);
+    const res = await internalApproveVideo(video.id, projectId);
+    setSubmittingFeedback(false);
+    if (res && 'error' in res && res.error) {
+      toast.error(res.error);
+    } else {
+      toast.success('Video approved and marked Done');
+      setFeedbackModal(null);
+    }
+  };
+
   const handleStatusSelect = async (video: Video, nextStatus: string) => {
     setOpenStatusVideoId(null);
     if (video.status === nextStatus) return;
 
     const hasLink = Boolean(video.video_link?.trim());
     const hasDuration = (video.duration_minutes ?? 0) > 0 || (video.duration_seconds ?? 0) > 0;
+    const hasActiveRevision = Boolean(video.revision_notes?.trim());
     const needsPrompt =
-      (nextStatus === 'Review' && (!hasLink || !hasDuration)) ||
+      (nextStatus === 'Review' && (!hasLink || !hasDuration || hasActiveRevision)) ||
       (nextStatus === 'Done' && (isSimpleFlow ? !hasDuration : !hasLink || !hasDuration));
 
     if (needsPrompt && (nextStatus === 'Review' || nextStatus === 'Done')) {
@@ -729,6 +779,27 @@ export default function VideoList({
                           <StatusBadge status={video.status} />
                         )}
 
+                        {canGiveIdFeedback &&
+                          !isSimpleFlow &&
+                          video.status !== 'Done' &&
+                          (video.status === 'Review' || Boolean(video.video_link?.trim())) && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setFeedbackModal({
+                                  video,
+                                  notes: '',
+                                  needsAudioFix: false,
+                                })
+                              }
+                              className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-purple-200 bg-purple-50/80 px-2.5 py-1 text-xs font-semibold text-purple-800 transition-colors hover:border-purple-300 hover:bg-purple-100"
+                              title="Leave internal ID revision feedback or approve this video"
+                            >
+                              <MessageSquarePlus className="h-3.5 w-3.5" />
+                              Feedback
+                            </button>
+                          )}
+
                         <button
                           type="button"
                           onClick={() => setDrawerVideoId(video.id)}
@@ -997,7 +1068,7 @@ export default function VideoList({
                       )}
                     </div>
 
-                    {/* Row 3 (optional): Lecturer revision notes */}
+                    {/* Row 3 (optional): Attributed Revision Feedback (purple for ID, indigo for Admin, amber for Lecturer/Requester) */}
                     {video.revision_notes &&
                       video.status !== 'Done' &&
                       (() => {
@@ -1007,21 +1078,74 @@ export default function VideoList({
                           isLong && !isExpanded
                             ? video.revision_notes.slice(0, 200) + '…'
                             : video.revision_notes;
+                        const source = video.revision_source ?? 'lecturer';
+                        const isIdSource = source === 'id';
+                        const isAdminSource = source === 'admin';
+                        const isInternalSource = isIdSource || isAdminSource;
+
+                        const boxTone = isIdSource
+                          ? 'border-purple-200 bg-purple-50/80 text-purple-950'
+                          : isAdminSource
+                            ? 'border-indigo-200 bg-indigo-50/80 text-indigo-950'
+                            : 'border-amber-200 bg-amber-50/80 text-amber-950';
+                        const iconTone = isIdSource
+                          ? 'text-purple-600'
+                          : isAdminSource
+                            ? 'text-indigo-600'
+                            : 'text-amber-600';
+                        const titleTone = isIdSource
+                          ? 'text-purple-900'
+                          : isAdminSource
+                            ? 'text-indigo-900'
+                            : 'text-amber-900';
+                        const sourceHeading = isIdSource
+                          ? 'ID Feedback'
+                          : isAdminSource
+                            ? 'Admin Feedback'
+                            : 'Lecturer / Requester Feedback';
+
                         return (
-                          <div className="flex items-start gap-2.5 rounded-xl border border-amber-200 bg-amber-50/80 px-3.5 py-2.5 text-sm text-amber-800">
-                            <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" />
+                          <div
+                            className={cn(
+                              'flex items-start gap-2.5 rounded-xl border px-3.5 py-2.5 text-sm',
+                              boxTone,
+                            )}
+                          >
+                            <AlertCircle className={cn('mt-0.5 h-4 w-4 shrink-0', iconTone)} />
                             <div className="min-w-0 flex-1">
                               <div className="flex flex-wrap items-center justify-between gap-2">
-                                <span className="text-[11px] font-semibold uppercase tracking-wide text-amber-900">
-                                  Lecturer Feedback
-                                </span>
+                                <div className="flex flex-wrap items-center gap-2">
+                                  <span className={cn('text-xs font-semibold', titleTone)}>
+                                    {sourceHeading}
+                                    {video.revision_author_name && (
+                                      <span className="font-medium opacity-80">
+                                        {' '}· {video.revision_author_name}
+                                      </span>
+                                    )}
+                                  </span>
+                                  {isInternalSource && (
+                                    <span className="inline-flex items-center gap-1 rounded-full border border-purple-200/90 bg-white/80 px-2 py-0.5 text-[10.5px] font-medium text-purple-700">
+                                      <Lock className="h-2.5 w-2.5" />
+                                      Internal
+                                    </span>
+                                  )}
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      setHistoryVideo({ id: video.id, title: video.title })
+                                    }
+                                    className="cursor-pointer text-[11px] font-medium text-slate-500 underline-offset-2 hover:text-slate-900 hover:underline"
+                                  >
+                                    View thread
+                                  </button>
+                                </div>
                                 {showAudioForRow && typeof video.audio_done === 'boolean' && (
                                   audioEffectiveDone ? (
                                     <button
                                       type="button"
                                       disabled={busyAudioVideoId === video.id}
                                       onClick={() => handleAudioToggle(video)}
-                                      className="inline-flex items-center gap-1 rounded-md border border-amber-300 bg-white px-2 py-0.5 text-[11px] font-semibold text-amber-900 transition-colors hover:bg-amber-100 disabled:opacity-50"
+                                      className="inline-flex cursor-pointer items-center gap-1 rounded-md border border-amber-300 bg-white px-2 py-0.5 text-[11px] font-semibold text-amber-900 transition-colors hover:bg-amber-100 disabled:opacity-50"
                                       title="Flag this revision for the Sound Engineer so it appears in their queue"
                                     >
                                       <Headphones className="h-3 w-3 text-violet-600" />
@@ -1047,7 +1171,7 @@ export default function VideoList({
                                       [video.id]: !prev[video.id],
                                     }))
                                   }
-                                  className="mt-1.5 text-xs font-semibold text-amber-900 underline decoration-dotted hover:text-amber-950"
+                                  className="mt-1.5 cursor-pointer text-xs font-semibold underline decoration-dotted opacity-80 hover:opacity-100"
                                 >
                                   {isExpanded ? 'Show Less' : 'Show More'}
                                 </button>
@@ -1259,19 +1383,44 @@ export default function VideoList({
                   </div>
 
                   {completionModal.targetStatus === 'Review' && (
-                    <div>
-                      <label className="mb-1 block text-xs font-semibold text-slate-700">
-                        Note for lecturer{' '}
-                        <span className="font-normal text-slate-400">(optional)</span>
-                      </label>
-                      <Textarea
-                        rows={2}
-                        placeholder="e.g. Updated intro slide and audio levels…"
-                        value={completionModal.notes}
-                        onChange={e =>
-                          setCompletionModal(m => (m ? { ...m, notes: e.target.value } : null))
-                        }
-                      />
+                    <div className="space-y-3">
+                      {completionModal.video.revision_notes && (
+                        <div
+                          className={cn(
+                            'rounded-lg border px-3 py-2 text-xs',
+                            completionModal.video.revision_source === 'id'
+                              ? 'border-purple-200 bg-purple-50/70 text-purple-900'
+                              : 'border-amber-200 bg-amber-50/70 text-amber-900',
+                          )}
+                        >
+                          <p className="font-semibold">
+                            Addressing{' '}
+                            {completionModal.video.revision_source === 'id'
+                              ? `ID feedback${completionModal.video.revision_author_name ? ` (${completionModal.video.revision_author_name})` : ''}`
+                              : `reviewer feedback${completionModal.video.revision_author_name ? ` (${completionModal.video.revision_author_name})` : ''}`}
+                            :
+                          </p>
+                          <p className="mt-0.5 line-clamp-3 whitespace-pre-wrap">
+                            {completionModal.video.revision_notes}
+                          </p>
+                        </div>
+                      )}
+                      <div>
+                        <label className="mb-1 block text-xs font-semibold text-slate-700">
+                          What did you change?{' '}
+                          <span className="font-normal text-slate-400">
+                            (optional — visible to reviewer)
+                          </span>
+                        </label>
+                        <Textarea
+                          rows={2}
+                          placeholder="e.g. Updated intro slide font and balanced audio at 01:30…"
+                          value={completionModal.notes}
+                          onChange={e =>
+                            setCompletionModal(m => (m ? { ...m, notes: e.target.value } : null))
+                          }
+                        />
+                      </div>
                     </div>
                   )}
                 </>
@@ -1298,6 +1447,118 @@ export default function VideoList({
                   ? 'Mark as Done'
                   : 'Send for Review'}
             </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Internal ID / Admin Review & Feedback Modal */}
+      <Dialog
+        open={feedbackModal !== null}
+        onOpenChange={open => { if (!open) setFeedbackModal(null); }}
+      >
+        <DialogContent className="max-w-lg">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2">
+              <MessageSquarePlus className="h-5 w-5 text-purple-600" />
+              Team Review &amp; Feedback
+            </DialogTitle>
+            <DialogDescription>
+              {feedbackModal?.video.title}
+            </DialogDescription>
+          </DialogHeader>
+
+          {feedbackModal && (
+            <div className="space-y-4 py-1">
+              <div className="flex items-start gap-2.5 rounded-xl border border-purple-200/80 bg-purple-50/70 px-3.5 py-2.5 text-xs text-purple-900">
+                <Lock className="mt-0.5 h-3.5 w-3.5 shrink-0 text-purple-600" />
+                <span>
+                  Revision notes submitted here are tagged as <strong>ID / Internal Feedback</strong>{' '}
+                  for the editor and are <strong>hidden from the external lecturer/requester link</strong>.
+                </span>
+              </div>
+
+              {feedbackModal.video.video_link && (
+                <a
+                  href={
+                    feedbackModal.video.video_link.startsWith('http')
+                      ? feedbackModal.video.video_link
+                      : `https://${feedbackModal.video.video_link}`
+                  }
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-semibold text-slate-700 transition-colors hover:border-[var(--brand-border)] hover:bg-[var(--brand-soft)] hover:text-[color:var(--brand-ink)]"
+                >
+                  <ExternalLink className="h-3.5 w-3.5" />
+                  Watch video in new tab
+                </a>
+              )}
+
+              <div>
+                <label className="mb-1.5 block text-xs font-semibold text-slate-700">
+                  Revision notes for the editor
+                </label>
+                <Textarea
+                  rows={4}
+                  placeholder="e.g. 01:15 — slide title has a typo; 03:40 — add brief transition graphic…"
+                  value={feedbackModal.notes}
+                  onChange={e =>
+                    setFeedbackModal(m => (m ? { ...m, notes: e.target.value } : null))
+                  }
+                />
+              </div>
+
+              {hasSoundEngineerOrAudio && !isVideoAi(feedbackModal.video, workScope) && (
+                <label className="flex cursor-pointer items-center gap-2 rounded-lg border border-slate-200 bg-slate-50/70 px-3 py-2 text-xs font-medium text-slate-700">
+                  <input
+                    type="checkbox"
+                    checked={feedbackModal.needsAudioFix}
+                    onChange={e =>
+                      setFeedbackModal(m =>
+                        m ? { ...m, needsAudioFix: e.target.checked } : null,
+                      )
+                    }
+                    className="h-4 w-4 rounded border-slate-300 accent-violet-600"
+                  />
+                  <Headphones className="h-3.5 w-3.5 text-violet-600" />
+                  Also flag for Sound Engineer (audio needs rework)
+                </label>
+              )}
+            </div>
+          )}
+
+          <DialogFooter className="flex flex-col-reverse gap-2 sm:flex-row sm:items-center sm:justify-between">
+            {feedbackModal && feedbackModal.video.status === 'Review' && canMarkDone ? (
+              <Button
+                type="button"
+                variant="outline"
+                disabled={submittingFeedback}
+                onClick={() => handleInternalApprove(feedbackModal.video)}
+                className="border-emerald-200 bg-emerald-50 text-emerald-800 hover:bg-emerald-100 sm:mr-auto"
+              >
+                <CheckCircle2 className="mr-1.5 h-4 w-4" />
+                Approve (Mark Done)
+              </Button>
+            ) : (
+              <span />
+            )}
+            <div className="flex items-center justify-end gap-2">
+              <Button
+                type="button"
+                variant="ghost"
+                disabled={submittingFeedback}
+                onClick={() => setFeedbackModal(null)}
+              >
+                Cancel
+              </Button>
+              <Button
+                type="button"
+                disabled={submittingFeedback || !feedbackModal?.notes.trim()}
+                onClick={handleSubmitInternalFeedback}
+                className="bg-purple-700 text-white hover:bg-purple-800"
+              >
+                {submittingFeedback ? 'Sending…' : 'Send ID Revision'}
+              </Button>
+            </div>
           </DialogFooter>
         </DialogContent>
       </Dialog>

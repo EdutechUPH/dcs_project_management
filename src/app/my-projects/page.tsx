@@ -331,6 +331,8 @@ export default async function MyProjectsPage({
             notes: v.revision_notes,
             isDirectEditor: v.main_editor_id === targetId,
             isAudioRework: isSoundEngineerOnlyOnProject,
+            revisionSource: v.revision_source ?? 'lecturer',
+            revisionAuthorName: v.revision_author_name ?? null,
           });
         }
       }

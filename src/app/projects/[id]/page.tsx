@@ -27,6 +27,7 @@ import {
   getCategoryConfig,
   normalizeCategory,
   normalizeWorkScope,
+  sortDesignTypes,
 } from '@/lib/project-categories';
 import { deadlineLabel, deadlineTone, formatDate, formatDateShort, projectDeadlineState } from '@/lib/dates';
 import { isProjectCompleted, type MetricProject } from '@/lib/reports/metrics';
@@ -165,7 +166,7 @@ export default async function ProjectDetailPage({
   const designTypes: string[] =
     designTypesRes.error || !designTypesRes.data || designTypesRes.data.length === 0
       ? [...DEFAULT_DESIGN_TYPES]
-      : designTypesRes.data.map(d => d.name);
+      : sortDesignTypes(designTypesRes.data.map(d => d.name));
 
   const universityUnitOptions: { id: number; name: string }[] =
     !universityUnitsRes.error && universityUnitsRes.data ? universityUnitsRes.data : [];
@@ -538,9 +539,9 @@ export default async function ProjectDetailPage({
                 )}
               >
                 {revisionVideos > 0
-                  ? 'Lecturer requested changes'
+                  ? 'Revisions requested'
                   : inReviewVideos > 0
-                    ? 'Waiting on lecturer approval'
+                    ? 'Waiting on review / approval'
                     : totalVideos > 0 && doneVideos === totalVideos
                       ? 'All videos approved'
                       : totalVideos === 0

@@ -14,15 +14,15 @@ CREATE TABLE IF NOT EXISTS public.design_types (
 
 -- Starter subcategories (admins can add, rename, or remove these in /admin/design-types)
 INSERT INTO public.design_types (name) VALUES
-  ('Poster'),
-  ('Flyer'),
-  ('Newsletter'),
-  ('Social Media Post'),
-  ('Thumbnail'),
-  ('Banner / Backdrop'),
-  ('Certificate'),
+  ('Presentation Template'),
+  ('e-Book / e-Module'),
+  ('Flyer / Poster'),
   ('Infographic'),
-  ('Presentation Slides')
+  ('Website'),
+  ('Newsletter'),
+  ('Certificate'),
+  ('Course Card'),
+  ('Other Graphic Design')
 ON CONFLICT (name) DO NOTHING;
 
 -- RLS: any signed-in user can read; Admins manage via server actions

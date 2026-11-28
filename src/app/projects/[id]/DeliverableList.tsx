@@ -38,16 +38,18 @@ import { cn } from '@/lib/utils';
 import { addDeliverable, deleteDeliverable, updateDeliverable } from './actions';
 
 const DELIVERABLE_TYPES = [
-  'Graphic Design',
-  'Poster / Flyer',
-  'Thumbnail',
-  'Banner / Backdrop',
-  'Social Post / Carousel',
-  'Slide Deck / Materials',
+  'Presentation Template',
+  'e-Book / e-Module',
+  'Flyer / Poster',
+  'Infographic',
+  'Website',
+  'Newsletter',
+  'Certificate',
+  'Course Card',
   'Copywriting / Caption',
   'Event Photo Set',
   'Live Stream',
-  'Other',
+  'Other Graphic Design',
 ] as const;
 
 const DELIVERABLE_STATUSES: DeliverableStatus[] = [
@@ -86,7 +88,7 @@ export default function DeliverableList({
 
   // Quick-add form state
   const [newTitle, setNewTitle] = useState('');
-  const [newType, setNewType] = useState<string>('Graphic Design');
+  const [newType, setNewType] = useState<string>(DELIVERABLE_TYPES[0]);
   const [newAssigneeId, setNewAssigneeId] = useState<string>(defaultAssigneeId ?? '');
   const [newDueDate, setNewDueDate] = useState<string>('');
 
@@ -104,7 +106,7 @@ export default function DeliverableList({
     notes: string;
   }>({
     title: '',
-    deliverable_type: 'Graphic Design',
+    deliverable_type: DELIVERABLE_TYPES[0],
     assignee_id: '',
     asset_url: '',
     notes: '',

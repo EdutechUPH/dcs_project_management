@@ -317,14 +317,28 @@ export default async function AnalyticsPage(props: {
 
   // Fetch approval logs before Activity Period filtering so videos without `completed_at`
   // still match their recorded lecturer approval date.
+  type RevisionLogRow = {
+    video_id: number;
+    status_context: string | null;
+    created_at: string | null;
+    author_type?: string | null;
+    visibility?: string | null;
+  };
   const rawVideoIds = rawVideos.map(v => v.id).filter((id): id is number => id != null);
-  const revisionLogsResult = rawVideoIds.length > 0
+  const initialRevisionLogsRes = rawVideoIds.length > 0
     ? await supabase
         .from("video_feedback_log")
-        .select("video_id, status_context, created_at")
+        .select("video_id, status_context, created_at, author_type, visibility")
         .in("video_id", rawVideoIds)
-    : { data: [] as { video_id: number; status_context: string | null; created_at: string | null }[] };
-  const allRevisionLogs = revisionLogsResult.data ?? [];
+    : { data: [] as RevisionLogRow[], error: null };
+  const revisionLogsResult =
+    initialRevisionLogsRes.error?.code === "42703" && rawVideoIds.length > 0
+      ? await supabase
+          .from("video_feedback_log")
+          .select("video_id, status_context, created_at")
+          .in("video_id", rawVideoIds)
+      : initialRevisionLogsRes;
+  const allRevisionLogs = (revisionLogsResult.data ?? []) as RevisionLogRow[];
 
   const approvedAtByVideo = new Map<number, number>();
   allRevisionLogs.forEach(log => {
@@ -908,11 +922,14 @@ export default async function AnalyticsPage(props: {
     completedProductionVideos.map(v => v.id).filter((id): id is number => id != null),
   );
   const revisionRequestLogs = revisionLogs.filter(l => l.status_context === 'Revision Requested');
-  const completedRevisionLogs = revisionRequestLogs.filter(l =>
-    completedProductionIdSet.has(l.video_id),
+  const isInternalRevision = (l: RevisionLogRow) =>
+    l.visibility === 'internal' || l.author_type === 'id' || l.author_type === 'admin';
+  const completedExternalRevisions = revisionRequestLogs.filter(
+    l => completedProductionIdSet.has(l.video_id) && !isInternalRevision(l),
   );
-  const totalRevisionRequests = completedRevisionLogs.length;
-  const videosWithRevision = new Set(completedRevisionLogs.map(l => l.video_id)).size;
+  const internalRevisionRequests = revisionRequestLogs.filter(isInternalRevision).length;
+  const totalRevisionRequests = completedExternalRevisions.length;
+  const videosWithRevision = new Set(completedExternalRevisions.map(l => l.video_id)).size;
   const revisionRate = completedProductionVideos.length > 0
     ? Math.round((videosWithRevision / completedProductionVideos.length) * 100)
     : 0;
@@ -1189,6 +1206,7 @@ export default async function AnalyticsPage(props: {
             videosWithRevision={videosWithRevision}
             revisionRate={revisionRate}
             totalCompleted={completedProductionVideos.length}
+            internalRevisionRequests={internalRevisionRequests}
           />
 
           <SectionHeading

@@ -652,12 +652,15 @@ export async function markVideoReadyForReview(formData: FormData) {
 
   if (!videoId || !projectId) return { error: 'Missing fields' };
 
-  // Verify the video has both a link and duration before handing it over for lecturer review
-  const { data: videoCheck } = await supabase
-    .from('videos')
-    .select('video_link, duration_minutes, duration_seconds')
-    .eq('id', videoId)
-    .single();
+  // Verify the video has both a link and duration before handing it over for review
+  const [{ data: videoCheck }, { data: { user } }] = await Promise.all([
+    supabase
+      .from('videos')
+      .select('video_link, duration_minutes, duration_seconds')
+      .eq('id', videoId)
+      .single(),
+    supabase.auth.getUser(),
+  ]);
 
   if (videoCheck) {
     const hasLink = Boolean(videoCheck.video_link?.trim());
@@ -674,26 +677,58 @@ export async function markVideoReadyForReview(formData: FormData) {
     }
   }
 
-  // Log the completion in the history log
-  const logText = completionNotes?.trim() || 'Editor marked the video as ready for review.';
-  const { error: logError } = await supabase.from('video_feedback_log').insert({
-    video_id: Number(videoId),
-    feedback_text: logText,
-    status_context: 'Ready for Review'
-  });
-
-  if (logError) {
-    console.error('Error logging feedback history:', logError);
+  let editorName = 'Editor';
+  if (user) {
+    const { data: profile } = await supabase
+      .from('profiles')
+      .select('full_name')
+      .eq('id', user.id)
+      .single();
+    if (profile?.full_name?.trim()) editorName = profile.full_name.trim();
   }
 
-  // Update video status to Review (which is the actual db status) and clear revision_notes
-  const { error: updateError } = await supabase
+  // Log the resubmission/hand-off in history (attributed to the editor; visible to external reviewer)
+  const logText = completionNotes?.trim() || 'Sent updated video for review.';
+  const logAttempt = await supabase.from('video_feedback_log').insert({
+    video_id: Number(videoId),
+    feedback_text: logText,
+    status_context: 'Ready for Review',
+    author_type: 'editor',
+    author_name: editorName,
+    author_id: user?.id ?? null,
+    visibility: 'external',
+  });
+
+  if (logAttempt.error?.code === '42703' || logAttempt.error?.code === 'PGRST204') {
+    await supabase.from('video_feedback_log').insert({
+      video_id: Number(videoId),
+      feedback_text: logText,
+      status_context: 'Ready for Review',
+    });
+  } else if (logAttempt.error) {
+    console.error('Error logging feedback history:', logAttempt.error);
+  }
+
+  // Move video to Review and clear active revision banner (history stays preserved in log)
+  const updateAttempt = await supabase
     .from('videos')
     .update({
       status: 'Review',
-      revision_notes: null // We clear current revision notes as it is addressed
+      revision_notes: null,
+      revision_source: null,
+      revision_author_name: null,
     })
     .eq('id', videoId);
+
+  const updateError =
+    updateAttempt.error?.code === '42703' || updateAttempt.error?.code === 'PGRST204'
+      ? (
+          await supabase
+            .from('videos')
+            .update({ status: 'Review', revision_notes: null })
+            .eq('id', videoId)
+        ).error
+      : updateAttempt.error;
 
   if (updateError) {
     console.error('Error updating video status:', updateError);
@@ -701,6 +736,7 @@ export async function markVideoReadyForReview(formData: FormData) {
   }
 
   revalidatePath(`/projects/${projectId}`);
+  revalidatePath('/my-projects');
   revalidatePath('/');
   return { success: true };
 }
@@ -709,36 +745,158 @@ export async function internalRequestRevision(formData: FormData) {
   const supabase = await createClient();
   const videoId = formData.get('videoId') as string;
   const projectId = formData.get('projectId') as string;
-  const revisionNotes = formData.get('revisionNotes') as string;
+  const revisionNotes = ((formData.get('revisionNotes') as string | null) ?? '').trim();
+  const needsAudioFix = formData.get('needsAudioFix') === 'true';
 
-  if (!videoId || !projectId || !revisionNotes) return { error: 'Missing fields' };
-
-  // Log the revision request in the history log
-  const { error: logError } = await supabase.from('video_feedback_log').insert({
-    video_id: Number(videoId),
-    feedback_text: revisionNotes,
-    status_context: 'Revision Requested'
-  });
-
-  if (logError) {
-    console.error('Error logging feedback history:', logError);
+  if (!videoId || !projectId || !revisionNotes) {
+    return { error: 'Please write clear revision notes before sending feedback.' };
   }
 
-  // Update video status to Video Editing and set revision_notes
-  const { error: updateError } = await supabase
+  const { data: { user } } = await supabase.auth.getUser();
+  let authorName = 'Instructional Designer';
+  let authorType: 'id' | 'admin' = 'id';
+
+  if (user) {
+    const { data: profile } = await supabase
+      .from('profiles')
+      .select('full_name, role')
+      .eq('id', user.id)
+      .single();
+    if (profile?.full_name?.trim()) authorName = profile.full_name.trim();
+    if (profile?.role === 'Admin') authorType = 'admin';
+    else if (profile?.role === 'Instructional Designer') authorType = 'id';
+  }
+
+  // Log internal ID/Admin revision feedback (hidden from public `/feedback/[slug]` portal)
+  const logAttempt = await supabase.from('video_feedback_log').insert({
+    video_id: Number(videoId),
+    feedback_text: revisionNotes,
+    status_context: 'Revision Requested',
+    author_type: authorType,
+    author_name: authorName,
+    author_id: user?.id ?? null,
+    visibility: 'internal',
+  });
+
+  if (logAttempt.error?.code === '42703' || logAttempt.error?.code === 'PGRST204') {
+    await supabase.from('video_feedback_log').insert({
+      video_id: Number(videoId),
+      feedback_text: revisionNotes,
+      status_context: 'Revision Requested',
+    });
+  } else if (logAttempt.error) {
+    console.error('Error logging feedback history:', logAttempt.error);
+  }
+
+  const updatePayload: Record<string, unknown> = {
+    status: 'Video Editing',
+    revision_notes: revisionNotes,
+    revision_source: authorType,
+    revision_author_name: authorName,
+  };
+  if (needsAudioFix) {
+    updatePayload.audio_done = false;
+    updatePayload.audio_done_at = null;
+  }
+
+  const updateAttempt = await supabase
     .from('videos')
-    .update({
-      status: 'Video Editing',
-      revision_notes: revisionNotes
-    })
+    .update(updatePayload)
     .eq('id', videoId);
+
+  const updateError =
+    updateAttempt.error?.code === '42703' || updateAttempt.error?.code === 'PGRST204'
+      ? (
+          await supabase
+            .from('videos')
+            .update({
+              status: 'Video Editing',
+              revision_notes: revisionNotes,
+            })
+            .eq('id', videoId)
+        ).error
+      : updateAttempt.error;
 
   if (updateError) {
     console.error('Error updating video status:', updateError);
-    return { error: 'Failed to update video status.' };
+    return { error: 'Failed to submit feedback.' };
   }
 
   revalidatePath(`/projects/${projectId}`);
+  revalidatePath('/my-projects');
+  revalidatePath('/workload');
+  revalidatePath('/');
+  return { success: true };
+}
+
+/**
+ * Allows an Instructional Designer or Admin to approve a video from the Project Detail page,
+ * recording an attributed 'Approved' entry in `video_feedback_log` and clearing revision notes.
+ */
+export async function internalApproveVideo(videoId: number, projectId: number) {
+  const supabase = await createClient();
+  const { data: { user } } = await supabase.auth.getUser();
+  let authorName = 'Team Reviewer';
+  let authorType: 'id' | 'admin' = 'id';
+
+  if (user) {
+    const { data: profile } = await supabase
+      .from('profiles')
+      .select('full_name, role')
+      .eq('id', user.id)
+      .single();
+    if (profile?.full_name?.trim()) authorName = profile.full_name.trim();
+    if (profile?.role === 'Admin') authorType = 'admin';
+  }
+
+  const logAttempt = await supabase.from('video_feedback_log').insert({
+    video_id: videoId,
+    feedback_text: `Video approved by ${authorName}.`,
+    status_context: 'Approved',
+    author_type: authorType,
+    author_name: authorName,
+    author_id: user?.id ?? null,
+    visibility: 'external',
+  });
+
+  if (logAttempt.error?.code === '42703' || logAttempt.error?.code === 'PGRST204') {
+    await supabase.from('video_feedback_log').insert({
+      video_id: videoId,
+      feedback_text: `Video approved by ${authorName}.`,
+      status_context: 'Approved',
+    });
+  }
+
+  const updateAttempt = await supabase
+    .from('videos')
+    .update({
+      status: 'Done',
+      revision_notes: null,
+      revision_source: null,
+      revision_author_name: null,
+    })
+    .eq('id', videoId)
+    .eq('project_id', projectId);
+
+  const updateError =
+    updateAttempt.error?.code === '42703' || updateAttempt.error?.code === 'PGRST204'
+      ? (
+          await supabase
+            .from('videos')
+            .update({ status: 'Done', revision_notes: null })
+            .eq('id', videoId)
+            .eq('project_id', projectId)
+        ).error
+      : updateAttempt.error;
+
+  if (updateError) {
+    console.error('Error approving video internally:', updateError);
+    return { error: 'Failed to approve video.' };
+  }
+
+  revalidatePath(`/projects/${projectId}`);
+  revalidatePath('/my-projects');
+  revalidatePath('/workload');
   revalidatePath('/');
   return { success: true };
 }

@@ -51,6 +51,10 @@ export interface Video {
   has_indonesian_subtitle: boolean;
   profiles: Profile | null;
   revision_notes?: string | null;
+  /** Who wrote the active revision note: 'lecturer' (external), 'id', or 'admin'. */
+  revision_source?: 'lecturer' | 'id' | 'admin' | null;
+  /** Display name of the reviewer who wrote the active revision note. */
+  revision_author_name?: string | null;
   notes?: string | null; // Internal notes
   position: number;
   video_size_mb?: number | null;
@@ -97,6 +101,20 @@ export interface Assignment {
 export interface FeedbackSubmission {
   submission_uuid: string;
   submitted_at: string | null;
+}
+
+export type VideoFeedbackAuthorType = 'lecturer' | 'id' | 'editor' | 'admin';
+
+export interface VideoFeedbackLog {
+  id: number;
+  video_id: number;
+  feedback_text: string;
+  created_at: string;
+  status_context: string | null;
+  author_type?: VideoFeedbackAuthorType | null;
+  author_name?: string | null;
+  author_id?: string | null;
+  visibility?: 'external' | 'internal' | null;
 }
 
 export interface DesignSpecs {

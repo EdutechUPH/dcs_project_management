@@ -1,312 +1,598 @@
+// src/app/feedback/[slug]/FeedbackDashboard.tsx
 'use client';
 
-import { toast } from "sonner";
 import { useState } from 'react';
-import { type Project, type Video } from '@/lib/types';
-import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
-import { Card, CardContent } from "@/components/ui/card";
-import { CheckCircle, MessageSquare, PlayCircle, AlertCircle, History as HistoryIcon, Loader2 } from 'lucide-react';
-import { externalApproveVideo, externalRequestRevision, getExternalVideoFeedbackHistory } from './actions';
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogTrigger } from "@/components/ui/dialog";
-import { Textarea } from "@/components/ui/textarea"; // Assuming we have or will use standard textarea
+import { toast } from 'sonner';
 import { format } from 'date-fns';
-
-// We will import the Survey Form here (need to extract it first)
+import {
+  AlertCircle,
+  CheckCircle2,
+  Clock,
+  ExternalLink,
+  History as HistoryIcon,
+  Loader2,
+  MessageSquare,
+  PlayCircle,
+  Send,
+} from 'lucide-react';
+import { type Project, type Video, type VideoFeedbackLog } from '@/lib/types';
+import { Button } from '@/components/ui/button';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog';
+import { Textarea } from '@/components/ui/textarea';
+import { cn } from '@/lib/utils';
+import {
+  externalApproveVideo,
+  externalRequestRevision,
+  getExternalVideoFeedbackHistory,
+} from './actions';
 import FeedbackSurveyForm from './FeedbackSurveyForm';
 
 type DashboardProps = {
-    project: Project;
-    submissionUuid: string;
+  project: Project;
+  submissionUuid: string;
+  submittedAt: string | null;
+  initialExternalLogs: Record<number, VideoFeedbackLog[]>;
 };
 
-export default function FeedbackDashboard({ project, submissionUuid }: DashboardProps) {
-    const [videos, setVideos] = useState<Video[]>(project.videos || []);
-    const [selectedVideo, setSelectedVideo] = useState<Video | null>(null);
-    const [revisionNote, setRevisionNote] = useState('');
-    const [isDialogOpen, setIsDialogOpen] = useState(false);
-    const [isSubmitting, setIsSubmitting] = useState(false);
+export default function FeedbackDashboard({
+  project,
+  submissionUuid,
+  submittedAt,
+  initialExternalLogs,
+}: DashboardProps) {
+  const [videos, setVideos] = useState<Video[]>(project.videos || []);
+  const [historyLogs, setHistoryLogs] =
+    useState<Record<number, VideoFeedbackLog[]>>(initialExternalLogs);
+  const [expandedHistory, setExpandedHistory] = useState<Record<number, boolean>>({});
+  const [loadingHistory, setLoadingHistory] = useState<Record<number, boolean>>({});
 
-    // States for revision history timeline
-    const [expandedHistory, setExpandedHistory] = useState<Record<number, boolean>>({});
-    const [historyLogs, setHistoryLogs] = useState<Record<number, any[]>>({});
-    const [loadingHistory, setLoadingHistory] = useState<Record<number, boolean>>({});
-    const [expandedNotes, setExpandedNotes] = useState<Record<number, boolean>>({});
+  const [selectedVideo, setSelectedVideo] = useState<Video | null>(null);
+  const [revisionNote, setRevisionNote] = useState('');
+  const [reviewerNameInput, setReviewerNameInput] = useState('');
+  const [isDialogOpen, setIsDialogOpen] = useState(false);
+  const [isSubmitting, setIsSubmitting] = useState(false);
 
-    const toggleHistory = (videoId: number) => {
-        setExpandedHistory(prev => ({ ...prev, [videoId]: !prev[videoId] }));
-    };
+  const lecturerName =
+    project.lecturers && typeof project.lecturers === 'object' && 'name' in project.lecturers
+      ? (project.lecturers as { name: string }).name
+      : null;
+  const requesterLabel = lecturerName || project.requester_name || null;
+  const isCourseProject = !project.project_category || project.project_category === 'Course Video';
 
-    const fetchHistory = async (videoId: number) => {
-        if (historyLogs[videoId]) return; // already loaded
-        setLoadingHistory(prev => ({ ...prev, [videoId]: true }));
-        const data = await getExternalVideoFeedbackHistory(submissionUuid, videoId);
-        setHistoryLogs(prev => ({ ...prev, [videoId]: data || [] }));
-        setLoadingHistory(prev => ({ ...prev, [videoId]: false }));
-    };
+  const visibleVideos = videos.filter(v => ['Review', 'Done', 'Video Editing'].includes(v.status));
+  const doneCount = videos.filter(v => v.status === 'Done').length;
+  const allApproved = videos.length > 0 && doneCount === videos.length;
+  const inReviewCount = videos.filter(v => v.status === 'Review').length;
 
-    // Check if all videos are Done
-    const allApproved = videos.length > 0 && videos.every(v => v.status === 'Done');
+  const refreshHistory = async (videoId: number) => {
+    setLoadingHistory(prev => ({ ...prev, [videoId]: true }));
+    const data = await getExternalVideoFeedbackHistory(submissionUuid, videoId);
+    setHistoryLogs(prev => ({ ...prev, [videoId]: (data as VideoFeedbackLog[]) || [] }));
+    setLoadingHistory(prev => ({ ...prev, [videoId]: false }));
+  };
 
-    const handleApprove = async (videoId: number) => {
-        if (!confirm("Are you sure you want to approve this video?")) return;
-        setIsSubmitting(true);
-        const updated = await externalApproveVideo(submissionUuid, videoId);
-        if (updated) {
-            setVideos(videos.map(v => v.id === videoId ? { ...v, status: 'Done' } : v));
-            toast.success("Video approved successfully!");
-        } else {
-            toast.error("Failed to approve video.");
-        }
-        setIsSubmitting(false);
-    };
+  const toggleHistory = (videoId: number) => {
+    const nextOpen = !expandedHistory[videoId];
+    setExpandedHistory(prev => ({ ...prev, [videoId]: nextOpen }));
+    if (nextOpen && !historyLogs[videoId]) {
+      refreshHistory(videoId);
+    }
+  };
 
-    const handleRequestRevision = async () => {
-        if (!selectedVideo || !revisionNote.trim()) return;
-        setIsSubmitting(true);
-        const updated = await externalRequestRevision(submissionUuid, selectedVideo.id, revisionNote);
-        if (updated) {
-            setVideos(videos.map(v => v.id === selectedVideo.id ? { ...v, status: 'Video Editing', revision_notes: revisionNote } : v));
-            setIsDialogOpen(false);
-            setRevisionNote('');
-            setSelectedVideo(null);
-            toast.success("Revision requested successfully!");
-        } else {
-            toast.error("Failed to submit revision request.");
-        }
-        setIsSubmitting(false);
-    };
-
-    const visibleVideos = videos.filter(v => ['Review', 'Done', 'Video Editing'].includes(v.status));
-
-    return (
-        <div className="min-h-screen bg-gray-50 py-12 px-4 sm:px-6 lg:px-8">
-            <div className="max-w-4xl mx-auto space-y-8">
-                <div className="bg-white p-6 rounded-lg shadow-sm border border-gray-200">
-                    <h1 className="text-2xl font-bold text-gray-900 mb-4">Project Review</h1>
-
-                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-sm">
-                        <div className="flex flex-col">
-                            <span className="text-gray-500 font-medium">Course Name</span>
-                            <span className="text-lg font-semibold text-gray-800">{project.course_name}</span>
-                        </div>
-                        <div className="flex flex-col">
-                            <span className="text-gray-500 font-medium">Lecturer</span>
-                            {/* Check for valid lecturer object before accessing name */}
-                            <span className="text-lg font-semibold text-gray-800">
-                                {project.lecturers && typeof project.lecturers === 'object' && 'name' in project.lecturers
-                                    ? (project.lecturers as { name: string }).name
-                                    : 'Unknown Lecturer'}
-                            </span>
-                        </div>
-                    </div>
-
-                    <div className="mt-6 p-4 bg-blue-50 text-blue-800 rounded-md flex gap-3 items-start border border-blue-100">
-                        <AlertCircle className="w-5 h-5 mt-0.5 shrink-0" />
-                        <div>
-                            <p className="font-medium">Review Instructions</p>
-                            <p className="text-sm mt-1">Please review the videos below. If extensive edits are needed, click <span className="font-bold">Request Revision</span>. Access the video by clicking the link to open it in a new tab.</p>
-                        </div>
-                    </div>
-                </div>
-
-                <div className="space-y-4">
-                    {visibleVideos.map(video => (
-                        <Card key={video.id} className="overflow-hidden border border-gray-200 shadow-sm">
-                            <CardContent className="p-0">
-                                <div className="flex flex-col md:flex-row md:items-center justify-between p-6 gap-6">
-                                    <div className="flex-1 space-y-3">
-                                        <div className="flex items-center gap-3">
-                                            <h3 className="font-bold text-lg text-gray-900">{video.title}</h3>
-                                            <Badge variant={video.status === 'Done' ? 'default' : (video.status === 'Video Editing' ? 'secondary' : 'outline')}>
-                                                {video.status}
-                                            </Badge>
-                                        </div>
-                                        <p className="text-sm text-gray-500 font-mono">Duration: {video.duration_minutes ?? 0}m {video.duration_seconds ?? 0}s</p>
-
-                                        {video.video_link ? (
-                                            <a
-                                                href={video.video_link.startsWith('http') ? video.video_link : `https://${video.video_link}`}
-                                                target="_blank"
-                                                rel="noopener noreferrer"
-                                                className="inline-flex items-center gap-2 px-4 py-2 bg-gray-100 hover:bg-gray-200 text-gray-800 rounded-md text-sm font-medium transition-colors"
-                                            >
-                                                <PlayCircle size={18} />
-                                                Open Video Link ↗
-                                            </a>
-                                        ) : (
-                                            <span className="inline-flex items-center gap-2 px-3 py-1.5 bg-red-50 text-red-600 rounded-md text-sm font-medium border border-red-100">
-                                                <AlertCircle size={16} /> Video link unavailable
-                                            </span>
-                                        )}
-
-                                        {/* Status Context Messages */}
-                                        {video.status === 'Video Editing' && video.revision_notes && (() => {
-                                            const isLong = video.revision_notes.length > 200;
-                                            const isExpanded = expandedNotes[video.id];
-                                            const text = isLong && !isExpanded 
-                                              ? video.revision_notes.slice(0, 200) + '...' 
-                                              : video.revision_notes;
-                                            return (
-                                                <div className="mt-3 text-sm bg-blue-50 text-blue-800 p-4 rounded-md border border-blue-100 flex gap-3 items-start">
-                                                    <MessageSquare size={16} className="mt-0.5 shrink-0 text-blue-600" />
-                                                    <div className="flex-grow min-w-0">
-                                                        <strong className="block mb-1">In Revision:</strong>
-                                                        <span className="text-blue-900">The editor is currently working on your feedback:</span>
-                                                        <div className="italic block mt-1 pl-4 border-l-2 border-blue-200 whitespace-pre-wrap break-words text-blue-950 font-medium">
-                                                            {text}
-                                                        </div>
-                                                        {isLong && (
-                                                            <button
-                                                                type="button"
-                                                                onClick={() => setExpandedNotes(prev => ({ ...prev, [video.id]: !prev[video.id] }))}
-                                                                className="text-xs text-blue-700 hover:text-blue-900 font-semibold mt-2 underline decoration-dotted"
-                                                            >
-                                                                {isExpanded ? "Show Less" : "Show More"}
-                                                            </button>
-                                                        )}
-                                                    </div>
-                                                </div>
-                                            );
-                                        })()}
-
-                                        {/* History Accordion Trigger */}
-                                        <div className="pt-1">
-                                            <button
-                                                onClick={() => {
-                                                    toggleHistory(video.id);
-                                                    fetchHistory(video.id);
-                                                }}
-                                                className="text-xs text-gray-500 hover:text-blue-600 flex items-center gap-1 transition-colors"
-                                            >
-                                                <HistoryIcon size={14} />
-                                                {expandedHistory[video.id] ? "Hide Revision History" : "View Revision History"}
-                                            </button>
-                                        </div>
-                                    </div>
-
-                                    <div className="flex flex-col sm:flex-row gap-3 shrink-0 items-center justify-center">
-                                        {video.status === 'Done' ? (
-                                            <div className="flex items-center gap-2 text-green-600 bg-green-50 px-4 py-2 rounded-full border border-green-200 font-medium">
-                                                <CheckCircle size={18} /> Approved
-                                            </div>
-                                        ) : (
-                                            <>
-                                                {video.status === 'Video Editing' ? (
-                                                    <span className="text-sm text-gray-400 italic px-4">Awaiting Editor Changes...</span>
-                                                ) : (
-                                                    <Button
-                                                        variant="outline"
-                                                        className="w-full sm:w-auto text-orange-600 border-orange-200 hover:bg-orange-50 hover:text-orange-700"
-                                                        onClick={() => {
-                                                            setSelectedVideo(video);
-                                                            setRevisionNote('');
-                                                            setIsDialogOpen(true);
-                                                        }}
-                                                    >
-                                                        <MessageSquare size={16} className="mr-2" /> Request Revision
-                                                    </Button>
-                                                )}
-
-                                                <Button
-                                                    onClick={() => handleApprove(video.id)}
-                                                    disabled={isSubmitting || video.status === 'Video Editing'}
-                                                    className="w-full sm:w-auto bg-green-600 hover:bg-green-700 shadow-sm"
-                                                >
-                                                    <CheckCircle size={16} className="mr-2" /> Approve
-                                                </Button>
-                                            </>
-                                        )}
-                                    </div>
-                                </div>
-
-                                {/* Collapsible History Timeline */}
-                                {expandedHistory[video.id] && (
-                                    <div className="border-t border-gray-150 bg-gray-50/50 p-6 space-y-4">
-                                        <h4 className="text-xs font-semibold uppercase tracking-wider text-gray-400 flex items-center gap-1.5">
-                                            <HistoryIcon size={12} /> Revision History
-                                        </h4>
-                                        {loadingHistory[video.id] ? (
-                                            <div className="flex items-center gap-2 text-sm text-gray-500 py-2">
-                                                <Loader2 className="w-4 h-4 animate-spin text-blue-500" />
-                                                Loading logs...
-                                            </div>
-                                        ) : !historyLogs[video.id] || historyLogs[video.id].length === 0 ? (
-                                            <p className="text-xs text-gray-500 italic py-2">No revision history found yet.</p>
-                                        ) : (
-                                            <div className="relative pl-4 border-l border-gray-200 space-y-4 max-h-[350px] overflow-y-auto pr-2">
-                                                {historyLogs[video.id].map((log) => {
-                                                    const isApproved = log.status_context === 'Approved';
-                                                    const isReady = log.status_context === 'Ready for Review';
-                                                    const isRevision = log.status_context === 'Revision Requested';
-
-                                                    let badgeColor = 'bg-gray-100 text-gray-800 border-gray-200';
-                                                    let dotColor = 'bg-white border-gray-300';
-                                                    if (isApproved) {
-                                                        badgeColor = 'bg-green-50 text-green-800 border-green-200';
-                                                        dotColor = 'bg-green-50 border-green-500';
-                                                    } else if (isReady) {
-                                                        badgeColor = 'bg-blue-50 text-blue-800 border-blue-200';
-                                                        dotColor = 'bg-blue-50 border-blue-500';
-                                                    } else if (isRevision) {
-                                                        badgeColor = 'bg-amber-50 text-amber-800 border-amber-200';
-                                                        dotColor = 'bg-white border-amber-500';
-                                                    }
-
-                                                    return (
-                                                        <div key={log.id} className="relative pl-4">
-                                                            {/* Dot */}
-                                                            <span className={`absolute -left-[22px] top-1.5 w-3 h-3 rounded-full border-2 ${dotColor}`} />
-                                                            <div className="flex flex-wrap items-center gap-2 text-xs mb-1">
-                                                                <span className="font-semibold text-gray-700">
-                                                                    {format(new Date(log.created_at), 'PPP p')}
-                                                                </span>
-                                                                <span className={`px-2 py-0.5 rounded-full border text-[10px] font-medium ${badgeColor}`}>
-                                                                    {log.status_context}
-                                                                </span>
-                                                            </div>
-                                                            <p className="text-sm text-gray-700 whitespace-pre-wrap">{log.feedback_text}</p>
-                                                        </div>
-                                                    );
-                                                })}
-                                            </div>
-                                        )}
-                                    </div>
-                                )}
-                            </CardContent>
-                        </Card>
-                    ))}
-                </div>
-
-                <Dialog open={isDialogOpen} onOpenChange={setIsDialogOpen}>
-                    <DialogContent>
-                        <DialogHeader>
-                            <DialogTitle>Request Revision for &quot;{selectedVideo?.title}&quot;</DialogTitle>
-                        </DialogHeader>
-                        <div className="space-y-4 py-4">
-                            <p className="text-sm text-gray-500">Please describe what needs to be changed. The team will be notified.</p>
-                            <Textarea
-                                placeholder="e.g., The audio at 0:45 is too quiet..."
-                                value={revisionNote}
-                                onChange={(e: React.ChangeEvent<HTMLTextAreaElement>) => setRevisionNote(e.target.value)}
-                                rows={4}
-                            />
-                        </div>
-                        <DialogFooter>
-                            <Button variant="ghost" onClick={() => setIsDialogOpen(false)}>Cancel</Button>
-                            <Button onClick={handleRequestRevision} disabled={isSubmitting || !revisionNote.trim()}>
-                                {isSubmitting ? 'Sending...' : 'Send Request'}
-                            </Button>
-                        </DialogFooter>
-                    </DialogContent>
-                </Dialog>
-
-                {allApproved && (
-                    <div className="mt-12 pt-8 border-t border-gray-200">
-                        <FeedbackSurveyForm project={project} submissionUuid={submissionUuid} />
-                    </div>
-                )}
-            </div>
-        </div>
+  const handleApprove = async (video: Video) => {
+    if (!confirm(`Approve "${video.title}" as final?`)) return;
+    setIsSubmitting(true);
+    const updated = await externalApproveVideo(
+      submissionUuid,
+      video.id,
+      reviewerNameInput.trim() || requesterLabel,
     );
+    if (updated) {
+      setVideos(prev =>
+        prev.map(v =>
+          v.id === video.id
+            ? { ...v, status: 'Done', revision_notes: null, revision_source: null }
+            : v,
+        ),
+      );
+      await refreshHistory(video.id);
+      toast.success('Video approved!');
+    } else {
+      toast.error('Failed to approve video. Please try again.');
+    }
+    setIsSubmitting(false);
+  };
+
+  const handleRequestRevision = async () => {
+    if (!selectedVideo || !revisionNote.trim()) return;
+    setIsSubmitting(true);
+    const cleanNote = revisionNote.trim();
+    const author = reviewerNameInput.trim() || requesterLabel || 'Reviewer';
+    const updated = await externalRequestRevision(
+      submissionUuid,
+      selectedVideo.id,
+      cleanNote,
+      author,
+    );
+    if (updated) {
+      setVideos(prev =>
+        prev.map(v =>
+          v.id === selectedVideo.id
+            ? {
+                ...v,
+                status: 'Video Editing',
+                revision_notes: cleanNote,
+                revision_source: 'lecturer',
+                revision_author_name: author,
+              }
+            : v,
+        ),
+      );
+      await refreshHistory(selectedVideo.id);
+      setIsDialogOpen(false);
+      setRevisionNote('');
+      setSelectedVideo(null);
+      toast.success('Revision request sent to the production team.');
+    } else {
+      toast.error('Failed to submit revision request.');
+    }
+    setIsSubmitting(false);
+  };
+
+  return (
+    <div className="min-h-screen bg-[#f6f8fb]">
+      {/* Branded Top Bar */}
+      <header className="border-b border-slate-200/80 bg-[#0b1220] text-white">
+        <div className="mx-auto flex max-w-4xl items-center justify-between px-4 py-4 sm:px-6">
+          <div className="flex items-center gap-2.5">
+            <span
+              aria-hidden
+              className="flex h-8 w-8 items-center justify-center rounded-lg bg-[var(--brand)]"
+            >
+              <svg width="16" height="16" viewBox="0 0 20 20" fill="none">
+                <rect
+                  x="2.25"
+                  y="3.5"
+                  width="15.5"
+                  height="13"
+                  rx="3"
+                  stroke="white"
+                  strokeWidth="1.75"
+                />
+                <path d="M8.5 7.4L13.1 10L8.5 12.6V7.4Z" fill="white" />
+              </svg>
+            </span>
+            <div className="leading-tight">
+              <span className="font-display block text-[15px] font-bold tracking-[-0.02em] text-white">
+                DCS Video Review Portal
+              </span>
+              <span className="block text-[11px] text-slate-400">
+                Center for Teaching &amp; Learning · UPH
+              </span>
+            </div>
+          </div>
+
+          <span className="rounded-full border border-white/15 bg-white/10 px-3 py-1 text-xs font-semibold tabular-nums text-slate-100">
+            {doneCount} / {videos.length} approved
+          </span>
+        </div>
+      </header>
+
+      <main className="mx-auto max-w-4xl space-y-6 px-4 py-8 sm:px-6">
+        {/* Project Header Card */}
+        <section className="rounded-2xl border border-slate-200/90 bg-white p-6 shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
+          <div className="flex flex-wrap items-start justify-between gap-4">
+            <div className="space-y-1">
+              <h1 className="font-display text-[24px] font-bold leading-tight tracking-[-0.025em] text-slate-900">
+                {project.course_name}
+              </h1>
+              <p className="text-[13.5px] text-slate-600">
+                {requesterLabel ? (
+                  <>
+                    <span className="text-slate-400">
+                      {isCourseProject && lecturerName ? 'Lecturer: ' : 'Requested by: '}
+                    </span>
+                    <span className="font-medium text-slate-800">{requesterLabel}</span>
+                  </>
+                ) : (
+                  'UPH Production Review'
+                )}
+              </p>
+            </div>
+
+            {inReviewCount > 0 ? (
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-200 bg-amber-50 px-3 py-1 text-xs font-semibold text-amber-800">
+                <Clock className="h-3.5 w-3.5" />
+                {inReviewCount} {inReviewCount === 1 ? 'video' : 'videos'} ready for your review
+              </span>
+            ) : allApproved ? (
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1 text-xs font-semibold text-emerald-800">
+                <CheckCircle2 className="h-3.5 w-3.5" />
+                All videos approved
+              </span>
+            ) : null}
+          </div>
+
+          <div className="mt-5 flex items-start gap-3 rounded-xl border border-blue-200/80 bg-blue-50/70 px-4 py-3 text-[13px] leading-relaxed text-blue-950">
+            <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-blue-600" />
+            <div>
+              Watch each video using <strong>Open video</strong>, then click{' '}
+              <strong>Approve</strong> if it’s ready or <strong>Request revision</strong> to send
+              changes to our editor. Your previous revision requests stay saved right on each video
+              card so you can easily verify every update.
+            </div>
+          </div>
+        </section>
+
+        {/* Video List */}
+        {visibleVideos.length === 0 ? (
+          <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-10 text-center text-sm text-slate-500">
+            Videos for this project are still in production and will appear here as soon as they are
+            ready for your review.
+          </div>
+        ) : (
+          <div className="space-y-4">
+            {visibleVideos.map((video, idx) => {
+              const logs = historyLogs[video.id] ?? [];
+              const externalRevisions = logs.filter(l => l.status_context === 'Revision Requested');
+              const latestEditorUpdate = logs.find(
+                l => l.status_context === 'Ready for Review' || l.author_type === 'editor',
+              );
+              const latestExternalRevision = externalRevisions[0] ?? null;
+              const roundNumber = externalRevisions.length + 1;
+              const isInternalEdit =
+                video.status === 'Video Editing' &&
+                (video.revision_source === 'id' || video.revision_source === 'admin');
+              const showPublicRevisionNote =
+                video.status === 'Video Editing' &&
+                !isInternalEdit &&
+                Boolean(video.revision_notes);
+
+              const statusPill =
+                video.status === 'Done'
+                  ? { label: 'Approved', cls: 'border-emerald-200 bg-emerald-50 text-emerald-800' }
+                  : video.status === 'Review'
+                    ? { label: 'Ready for your review', cls: 'border-amber-200 bg-amber-50 text-amber-900' }
+                    : { label: 'In editing', cls: 'border-blue-200 bg-blue-50 text-blue-800' };
+
+              return (
+                <article
+                  key={video.id}
+                  className={cn(
+                    'overflow-hidden rounded-2xl border bg-white shadow-[0_1px_2px_rgba(15,23,42,0.04)]',
+                    video.status === 'Review'
+                      ? 'border-amber-200/90'
+                      : video.status === 'Done'
+                        ? 'border-emerald-200/70'
+                        : 'border-slate-200/90',
+                  )}
+                >
+                  <div className="p-5 sm:p-6">
+                    <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+                      <div className="min-w-0 flex-1 space-y-2.5">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="text-xs font-semibold tabular-nums text-slate-400">
+                            {String(idx + 1).padStart(2, '0')}
+                          </span>
+                          <h2 className="font-display text-[17px] font-bold leading-snug text-slate-900">
+                            {video.title}
+                          </h2>
+                          <span
+                            className={cn(
+                              'rounded-full border px-2.5 py-0.5 text-[11.5px] font-semibold',
+                              statusPill.cls,
+                            )}
+                          >
+                            {statusPill.label}
+                          </span>
+                          {roundNumber > 1 && video.status !== 'Done' && (
+                            <span className="rounded-full border border-slate-200 bg-slate-100 px-2 py-0.5 text-[11px] font-semibold tabular-nums text-slate-600">
+                              Round {roundNumber}
+                            </span>
+                          )}
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-3">
+                          {video.video_link ? (
+                            <a
+                              href={
+                                video.video_link.startsWith('http')
+                                  ? video.video_link
+                                  : `https://${video.video_link}`
+                              }
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-3.5 py-1.5 text-[13px] font-semibold text-slate-800 transition-colors hover:border-[var(--brand-border)] hover:bg-[var(--brand-soft)] hover:text-[color:var(--brand-ink)]"
+                            >
+                              <PlayCircle className="h-4 w-4 text-[color:var(--brand)]" />
+                              Open video
+                              <ExternalLink className="h-3.5 w-3.5 opacity-60" />
+                            </a>
+                          ) : (
+                            <span className="inline-flex items-center gap-1.5 rounded-lg border border-rose-200 bg-rose-50 px-3 py-1.5 text-xs font-medium text-rose-700">
+                              <AlertCircle className="h-3.5 w-3.5" />
+                              Video link not attached yet
+                            </span>
+                          )}
+
+                          {(video.duration_minutes || video.duration_seconds) ? (
+                            <span className="text-xs font-medium tabular-nums text-slate-500">
+                              Duration: {video.duration_minutes ?? 0}m {video.duration_seconds ?? 0}s
+                            </span>
+                          ) : null}
+                        </div>
+                      </div>
+
+                      {/* Review Actions */}
+                      <div className="flex shrink-0 flex-wrap items-center gap-2 sm:justify-end">
+                        {video.status === 'Done' ? (
+                          <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-4 py-2 text-[13px] font-semibold text-emerald-800">
+                            <CheckCircle2 className="h-4 w-4" />
+                            Approved
+                          </span>
+                        ) : video.status === 'Review' ? (
+                          <>
+                            <Button
+                              type="button"
+                              variant="outline"
+                              disabled={isSubmitting}
+                              onClick={() => {
+                                setSelectedVideo(video);
+                                setRevisionNote('');
+                                setIsDialogOpen(true);
+                              }}
+                              className="cursor-pointer border-amber-300 bg-white text-amber-900 hover:bg-amber-50"
+                            >
+                              <MessageSquare className="mr-1.5 h-4 w-4" />
+                              Request revision
+                            </Button>
+                            <Button
+                              type="button"
+                              disabled={isSubmitting}
+                              onClick={() => handleApprove(video)}
+                              className="cursor-pointer bg-emerald-600 text-white hover:bg-emerald-700"
+                            >
+                              <CheckCircle2 className="mr-1.5 h-4 w-4" />
+                              Approve
+                            </Button>
+                          </>
+                        ) : (
+                          <span className="inline-flex items-center gap-1.5 rounded-lg border border-blue-200/80 bg-blue-50/70 px-3 py-1.5 text-xs font-medium text-blue-800">
+                            <Clock className="h-3.5 w-3.5" />
+                            Editor updating video…
+                          </span>
+                        )}
+                      </div>
+                    </div>
+
+                    {/* Context Callouts: never leak internal ID feedback */}
+                    {isInternalEdit && (
+                      <div className="mt-4 rounded-xl border border-blue-200/80 bg-blue-50/50 px-4 py-3 text-[13px] text-blue-950">
+                        Our production team is currently polishing this video. We’ll notify you as
+                        soon as the updated version is ready for your review.
+                      </div>
+                    )}
+
+                    {showPublicRevisionNote && (
+                      <div className="mt-4 rounded-xl border border-amber-200/80 bg-amber-50/60 px-4 py-3 text-[13px] text-amber-950">
+                        <p className="text-xs font-semibold text-amber-900">
+                          Your active revision request (editor is working on this):
+                        </p>
+                        <p className="mt-1 whitespace-pre-wrap break-words leading-relaxed">
+                          {video.revision_notes}
+                        </p>
+                      </div>
+                    )}
+
+                    {/* When back in Review on Round 2+, show BOTH editor's update note AND previous request */}
+                    {video.status === 'Review' && (latestEditorUpdate || latestExternalRevision) && (
+                      <div className="mt-4 grid gap-3 sm:grid-cols-2">
+                        {latestExternalRevision && (
+                          <div className="rounded-xl border border-slate-200/90 bg-slate-50/80 px-3.5 py-2.5 text-[12.5px]">
+                            <p className="font-semibold text-slate-700">
+                              Your previous request ({format(new Date(latestExternalRevision.created_at), 'd MMM')}):
+                            </p>
+                            <p className="mt-1 whitespace-pre-wrap break-words text-slate-600">
+                              {latestExternalRevision.feedback_text}
+                            </p>
+                          </div>
+                        )}
+                        {latestEditorUpdate && (
+                          <div className="rounded-xl border border-blue-200/80 bg-blue-50/50 px-3.5 py-2.5 text-[12.5px]">
+                            <p className="flex items-center gap-1.5 font-semibold text-blue-900">
+                              <Send className="h-3 w-3 text-blue-600" />
+                              Latest editor update ({format(new Date(latestEditorUpdate.created_at), 'd MMM')}):
+                            </p>
+                            <p className="mt-1 whitespace-pre-wrap break-words text-blue-950">
+                              {latestEditorUpdate.feedback_text}
+                            </p>
+                          </div>
+                        )}
+                      </div>
+                    )}
+
+                    {/* Full Revision History Toggle */}
+                    {logs.length > 0 && (
+                      <div className="mt-3.5 border-t border-slate-100 pt-3">
+                        <button
+                          type="button"
+                          onClick={() => toggleHistory(video.id)}
+                          className="inline-flex cursor-pointer items-center gap-1.5 text-xs font-medium text-slate-500 transition-colors hover:text-[color:var(--brand)]"
+                        >
+                          <HistoryIcon className="h-3.5 w-3.5" />
+                          {expandedHistory[video.id]
+                            ? 'Hide full revision history'
+                            : `View full revision history (${logs.length})`}
+                        </button>
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Expanded Timeline */}
+                  {expandedHistory[video.id] && (
+                    <div className="border-t border-slate-200/80 bg-slate-50/70 px-5 py-4 sm:px-6">
+                      {loadingHistory[video.id] ? (
+                        <div className="flex items-center gap-2 py-2 text-xs text-slate-500">
+                          <Loader2 className="h-4 w-4 animate-spin text-[color:var(--brand)]" />
+                          Loading history…
+                        </div>
+                      ) : logs.length === 0 ? (
+                        <p className="text-xs italic text-slate-500">No revision history yet.</p>
+                      ) : (
+                        <div className="relative space-y-3.5 pl-5 before:absolute before:bottom-1 before:left-[6px] before:top-1.5 before:w-px before:bg-slate-200">
+                          {logs.map(log => {
+                            const isApproved = log.status_context === 'Approved';
+                            const isReady = log.status_context === 'Ready for Review';
+                            const pill = isApproved
+                              ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
+                              : isReady
+                                ? 'border-blue-200 bg-blue-50 text-blue-800'
+                                : 'border-amber-200 bg-amber-50 text-amber-900';
+                            const dot = isApproved
+                              ? 'border-emerald-500 bg-emerald-100'
+                              : isReady
+                                ? 'border-blue-500 bg-blue-100'
+                                : 'border-amber-500 bg-amber-100';
+                            const label = isApproved
+                              ? 'Approved'
+                              : isReady
+                                ? `Editor update${log.author_name ? ` · ${log.author_name}` : ''}`
+                                : `Revision requested${log.author_name ? ` · ${log.author_name}` : ''}`;
+
+                            return (
+                              <div key={log.id} className="relative">
+                                <span
+                                  className={cn(
+                                    'absolute -left-5 top-1 h-3 w-3 rounded-full border-2',
+                                    dot,
+                                  )}
+                                />
+                                <div className="mb-1 flex flex-wrap items-center gap-2 text-xs">
+                                  <span
+                                    className={cn(
+                                      'rounded-full border px-2 py-0.5 text-[11px] font-semibold',
+                                      pill,
+                                    )}
+                                  >
+                                    {label}
+                                  </span>
+                                  <span className="text-[11px] text-slate-400">
+                                    {format(new Date(log.created_at), 'd MMM yyyy, HH:mm')}
+                                  </span>
+                                </div>
+                                <p className="whitespace-pre-wrap break-words text-[13px] leading-relaxed text-slate-700">
+                                  {log.feedback_text}
+                                </p>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </article>
+              );
+            })}
+          </div>
+        )}
+
+        {/* Request Revision Modal */}
+        <Dialog open={isDialogOpen} onOpenChange={setIsDialogOpen}>
+          <DialogContent className="max-w-lg">
+            <DialogHeader>
+              <DialogTitle>Request revision</DialogTitle>
+              <DialogDescription>{selectedVideo?.title}</DialogDescription>
+            </DialogHeader>
+
+            <div className="space-y-4 py-1">
+              {selectedVideo &&
+                (historyLogs[selectedVideo.id] ?? []).filter(
+                  l => l.status_context === 'Revision Requested',
+                ).length > 0 && (
+                  <div className="rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-xs text-slate-600">
+                    <p className="font-semibold text-slate-700">
+                      Your previous request (saved automatically in history):
+                    </p>
+                    <p className="mt-1 line-clamp-3 whitespace-pre-wrap">
+                      {
+                        (historyLogs[selectedVideo.id] ?? []).find(
+                          l => l.status_context === 'Revision Requested',
+                        )?.feedback_text
+                      }
+                    </p>
+                  </div>
+                )}
+
+              {!lecturerName && (
+                <div>
+                  <label className="mb-1 block text-xs font-semibold text-slate-700">
+                    Your name <span className="font-normal text-slate-400">(optional)</span>
+                  </label>
+                  <input
+                    type="text"
+                    value={reviewerNameInput}
+                    onChange={e => setReviewerNameInput(e.target.value)}
+                    placeholder={requesterLabel || 'e.g. Registrar Office — Name'}
+                    className="h-9 w-full rounded-lg border border-slate-200 bg-white px-3 text-sm text-slate-900 focus:border-[var(--brand)] focus:outline-none"
+                  />
+                </div>
+              )}
+
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-slate-700">
+                  What needs to be changed?
+                </label>
+                <Textarea
+                  placeholder="e.g. 00:45 — increase voice volume slightly; 02:10 — fix typo on slide title…"
+                  value={revisionNote}
+                  onChange={e => setRevisionNote(e.target.value)}
+                  rows={4}
+                />
+              </div>
+            </div>
+
+            <DialogFooter>
+              <Button variant="ghost" onClick={() => setIsDialogOpen(false)} disabled={isSubmitting}>
+                Cancel
+              </Button>
+              <Button
+                onClick={handleRequestRevision}
+                disabled={isSubmitting || !revisionNote.trim()}
+                className="bg-amber-600 text-white hover:bg-amber-700"
+              >
+                {isSubmitting ? 'Sending…' : 'Send revision request'}
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
+
+        {/* Final Satisfaction Survey (unlocks once all videos are Approved) */}
+        {allApproved && (
+          <section className="pt-4">
+            {submittedAt ? (
+              <div className="rounded-2xl border border-emerald-200 bg-emerald-50/70 p-6 text-center">
+                <CheckCircle2 className="mx-auto h-9 w-9 text-emerald-600" />
+                <h2 className="font-display mt-3 text-lg font-bold text-emerald-950">
+                  Thank you for your feedback!
+                </h2>
+                <p className="mt-1 text-sm text-emerald-800">
+                  Your post-project satisfaction survey was submitted on{' '}
+                  {format(new Date(submittedAt), 'd MMMM yyyy')}.
+                </p>
+              </div>
+            ) : (
+              <FeedbackSurveyForm project={project} submissionUuid={submissionUuid} />
+            )}
+          </section>
+        )}
+      </main>
+    </div>
+  );
 }

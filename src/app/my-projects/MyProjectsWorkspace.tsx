@@ -43,6 +43,8 @@ export type AttentionRevisionItem = {
   notes: string;
   isDirectEditor: boolean;
   isAudioRework?: boolean;
+  revisionSource?: 'lecturer' | 'id' | 'admin' | null;
+  revisionAuthorName?: string | null;
 };
 
 export type AttentionDeadlineItem = {
@@ -338,30 +340,57 @@ export default function MyProjectsWorkspace({
               </div>
 
               <ul className="mt-3 space-y-2">
-                {revisionItems.slice(0, 4).map(item => (
-                  <li key={item.videoId}>
-                    <Link
-                      href={`/projects/${item.projectId}`}
-                      className="group flex items-start justify-between gap-3 rounded-xl border border-amber-200/90 bg-white px-3.5 py-2.5 transition-colors hover:border-amber-400"
-                    >
-                      <div className="min-w-0 flex-1">
-                        <div className="flex items-center gap-1.5">
-                          <Film className="h-3.5 w-3.5 shrink-0 text-amber-600" />
-                          <p className="truncate text-sm font-semibold text-slate-900 group-hover:text-[color:var(--brand-ink)]">
-                            {item.videoTitle}
+                {revisionItems.slice(0, 4).map(item => {
+                  const isId = item.revisionSource === 'id';
+                  const isAdmin = item.revisionSource === 'admin';
+                  const sourceBadge = isId
+                    ? {
+                        label: item.revisionAuthorName ? `ID · ${item.revisionAuthorName}` : 'ID Feedback',
+                        cls: 'border-purple-200 bg-purple-50 text-purple-800',
+                      }
+                    : isAdmin
+                      ? {
+                          label: item.revisionAuthorName ? `Admin · ${item.revisionAuthorName}` : 'Admin Feedback',
+                          cls: 'border-indigo-200 bg-indigo-50 text-indigo-800',
+                        }
+                      : {
+                          label: item.revisionAuthorName ? `Lecturer · ${item.revisionAuthorName}` : 'Lecturer / Requester',
+                          cls: 'border-amber-200 bg-amber-50 text-amber-900',
+                        };
+
+                  return (
+                    <li key={item.videoId}>
+                      <Link
+                        href={`/projects/${item.projectId}`}
+                        className="group flex items-start justify-between gap-3 rounded-xl border border-amber-200/90 bg-white px-3.5 py-2.5 transition-colors hover:border-amber-400"
+                      >
+                        <div className="min-w-0 flex-1">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <Film className="h-3.5 w-3.5 shrink-0 text-amber-600" />
+                            <p className="truncate text-sm font-semibold text-slate-900 group-hover:text-[color:var(--brand-ink)]">
+                              {item.videoTitle}
+                            </p>
+                            <span
+                              className={cn(
+                                'rounded-full border px-2 py-0.5 text-[10.5px] font-semibold leading-none',
+                                sourceBadge.cls,
+                              )}
+                            >
+                              {sourceBadge.label}
+                            </span>
+                          </div>
+                          <p className="mt-0.5 truncate text-xs text-slate-500">
+                            {item.courseName}
+                          </p>
+                          <p className="mt-1 line-clamp-1 text-xs text-slate-700">
+                            &ldquo;{item.notes}&rdquo;
                           </p>
                         </div>
-                        <p className="mt-0.5 truncate text-xs text-slate-500">
-                          {item.courseName}
-                        </p>
-                        <p className="mt-1 line-clamp-1 text-xs text-amber-900/90">
-                          &ldquo;{item.notes}&rdquo;
-                        </p>
-                      </div>
-                      <ArrowUpRight className="mt-0.5 h-4 w-4 shrink-0 text-slate-400 group-hover:text-[color:var(--brand)]" />
-                    </Link>
-                  </li>
-                ))}
+                        <ArrowUpRight className="mt-0.5 h-4 w-4 shrink-0 text-slate-400 group-hover:text-[color:var(--brand)]" />
+                      </Link>
+                    </li>
+                  );
+                })}
               </ul>
               {revisionItems.length > 4 && (
                 <p className="mt-2 text-xs font-medium text-amber-800">

@@ -10,6 +10,8 @@ type Props = {
   videosWithRevision: number;
   revisionRate: number;
   totalCompleted: number;
+  /** Internal Instructional Designer / Admin review rounds kept separate from external lecturer rework. */
+  internalRevisionRequests?: number;
 };
 
 export default function RevisionStats({
@@ -17,6 +19,7 @@ export default function RevisionStats({
   videosWithRevision,
   revisionRate,
   totalCompleted,
+  internalRevisionRequests = 0,
 }: Props) {
   const firstPass = totalCompleted > 0 ? 100 - revisionRate : null;
   const roundsPerRevised =
@@ -48,7 +51,7 @@ export default function RevisionStats({
         }
         note={
           totalCompleted > 0
-            ? "A video counts as first-pass when no revision was ever logged against it. Only finished videos are included — work still in production has not had the chance to come back."
+            ? "A video counts as first-pass when no external lecturer or requester revision was logged against it. Internal Instructional Designer QC notes are tracked separately so pre-delivery reviews never penalize first-pass approval."
             : undefined
         }
       />
@@ -58,8 +61,12 @@ export default function RevisionStats({
         value={String(totalRevisionRequests)}
         icon={<RotateCcw className="h-4 w-4" />}
         accent={SERIES[1]}
-        hint={`Across ${videosWithRevision} ${videosWithRevision === 1 ? "video" : "videos"}`}
-        note={'Only feedback entries explicitly marked "Revision Requested" count. Approvals and ready-for-review entries share the same log and are excluded — counting all of them is what once reported 76 rounds instead of 14.'}
+        hint={
+          internalRevisionRequests > 0
+            ? `Across ${videosWithRevision} ${videosWithRevision === 1 ? "video" : "videos"} · +${internalRevisionRequests} internal ID`
+            : `Across ${videosWithRevision} ${videosWithRevision === 1 ? "video" : "videos"}`
+        }
+        note={'Counts external Lecturer / Requester "Revision Requested" rounds. Internal Instructional Designer feedback rounds are counted separately so internal QC does not inflate external rework.'}
       />
 
       <StatTile
