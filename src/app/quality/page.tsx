@@ -1,15 +1,12 @@
 "use client"
 
 import React, { useState } from "react"
+import { PageHeader } from "@/components/PageHeader"
 import { 
     ClipboardCheck, 
     Video, 
-    Mic, 
-    Lightbulb, 
     Sliders, 
     FileText, 
-    Sparkles, 
-    AlertCircle, 
     Users, 
     Info,
     ChevronDown,
@@ -172,32 +169,20 @@ export default function QualityStandardPage() {
     };
 
     return (
-        <div className="p-8 max-w-6xl mx-auto space-y-8 bg-gray-50/30 min-h-screen">
-            {/* Header Section */}
-            <div className="flex flex-col md:flex-row md:items-center md:justify-between border-b border-gray-200 pb-6 gap-4">
-                <div>
-                    <div className="flex items-center gap-2 text-emerald-600 font-semibold text-xs mb-1.5 uppercase tracking-wider">
-                        <Sparkles className="w-3.5 h-3.5" />
-                        DCS Video Production Handbook
+        <div className="min-h-screen bg-[#f6f8fb]">
+            <PageHeader
+                title="Quality Standard Guidelines"
+                description="Panduan penjaminan mutu produksi video pembelajaran resmi untuk tim Digital Content Specialist (DCS) UPH, dari pra-produksi, taping, hingga editing."
+                maxWidth="6xl"
+                actions={
+                    <div className="flex items-center gap-2.5 rounded-xl border border-slate-200 bg-slate-50/80 px-3.5 py-2">
+                        <ClipboardCheck className="h-4 w-4 text-emerald-600" />
+                        <span className="text-[13px] font-semibold text-slate-800">Version 2.1</span>
                     </div>
-                    <h1 className="text-3xl font-extrabold text-gray-900 tracking-tight">Quality Standard Guidelines</h1>
-                    <p className="text-sm text-gray-500 mt-1.5 max-w-2xl leading-relaxed">
-                        Panduan penjaminan mutu produksi video pembelajaran resmi untuk tim **Digital Content Specialist (DCS) UPH**. Dokumen ini merangkum seluruh standar teknis mulai dari Pra-produksi, Taping, hingga Editing.
-                    </p>
-                </div>
-                
-                {/* Handbook Badge */}
-                <div className="flex items-center gap-3 bg-white p-3 rounded-xl border border-gray-200 shadow-xs self-start md:self-auto">
-                    <div className="p-2.5 rounded-lg bg-emerald-50 text-emerald-600">
-                        <ClipboardCheck className="w-5.5 h-5.5" />
-                    </div>
-                    <div>
-                        <div className="text-[10px] text-gray-400 font-bold uppercase tracking-wider">DCS Standards</div>
-                        <div className="text-sm font-bold text-gray-800">Version 2.1 (Active)</div>
-                    </div>
-                </div>
-            </div>
+                }
+            />
 
+            <div className="mx-auto max-w-6xl space-y-8 px-5 py-6 sm:px-8">
             {/* Grid Layout of Standards */}
             <div className="space-y-8">
                 
@@ -396,6 +381,7 @@ export default function QualityStandardPage() {
                         <div className="text-sm font-extrabold text-white">Next Phase (T3)</div>
                     </div>
                 </div>
+            </div>
             </div>
         </div>
     )

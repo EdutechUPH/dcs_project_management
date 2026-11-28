@@ -15,6 +15,7 @@ import { DataTable } from './projects/data-table/data-table';
 import { columns } from './projects/data-table/columns';
 import { DashboardStats } from './DashboardStats';
 import { Pagination } from '@/components/Pagination';
+import { PageHeader } from '@/components/PageHeader';
 import { FilterStatusProvider, StaleBanner, StaleContent } from '@/components/insight/FilterStatus';
 import StatusTabsClient from './StatusTabsClient';
 import { Plus } from 'lucide-react';
@@ -292,9 +293,6 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
   const undeliveredVideos = (projects: StatsProject[]) =>
     projects.reduce((acc, p) => acc + (p.videos ?? []).filter(v => v.status !== 'Done').length, 0);
 
-  // Videos still owed across everything live, carry-over included — the true size of the
-  // production queue. The Ongoing card shows only this year's share of it.
-  const globalWipVideos = undeliveredVideos(globalIncomplete);
   const ongoingVideos = undeliveredVideos(ongoingProjects);
 
   // Videos finished inside the scope, deliberately NOT limited to videos in completed
@@ -477,114 +475,96 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
 
   return (
     <FilterStatusProvider>
-    <div className="space-y-6 p-8">
-      {/* One per page. The filter bar here is not sticky, so the caption sits nearer the
-          top than the analytics one, which has to clear a sticky toolbar. */}
+    <div className="min-h-screen bg-[#f6f8fb]">
       <StaleBanner top="top-20" />
 
-      {/* Title leads, then the numbers. The old order opened with four cards and only said
-          what the page was underneath them. */}
-      <div className="flex flex-wrap items-end justify-between gap-4">
-        <div className="space-y-1.5">
-          <h1 className="text-3xl font-bold tracking-tight text-gray-900">Projects</h1>
-          {/* Veiled separately from the block below because it sits ABOVE the filter bar:
-              these counts move with the filters just as the cards do, and leaving them sharp
-              while everything else blurs would make them look like the one reliable figure
-              on the page at the exact moment they are not. */}
-          <StaleContent>
-          {/* The scope is stated, never implied. A reader who does not know an academic
-              year is being applied would otherwise read these figures as all-time. */}
-          <p className="text-sm text-gray-500">
-            {scopingToYear && yearScope.active && (
-              <span className="font-medium text-gray-700">{yearScope.active.name}</span>
-            )}
-            {scopingToYear && yearScope.active && " · "}
-            {globalIncomplete.length} ongoing · {globalWipVideos} videos in production ·{" "}
-            {globalComplete.length} completed
-            {behindProjects.length > 0 && (
-              <>
-                {" · "}
-                <span className="text-amber-700">
-                  including {behindProjects.length} behind their term
-                </span>
-              </>
-            )}
-          </p>
-          </StaleContent>
-        </div>
-        <Link
-          href="/projects/new"
-          className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg bg-gray-900 px-4 py-2 text-sm font-medium text-white shadow-sm transition-colors hover:bg-gray-800"
+      <PageHeader
+        title="Projects"
+        meta={
+          scopingToYear && yearScope.active ? (
+            <span className="rounded-full border border-slate-200 bg-slate-50 px-2.5 py-0.5 text-[12px] font-medium text-slate-600">
+              {yearScope.active.name}
+            </span>
+          ) : undefined
+        }
+        description="Track course video production, deadlines, and team assignments across faculties."
+        actions={
+          <Link
+            href="/projects/new"
+            className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg bg-[var(--brand)] px-4 py-2 text-[13.5px] font-medium text-white shadow-2xs transition-colors duration-150 hover:bg-[var(--brand-hover)]"
+          >
+            <Plus className="h-4 w-4" strokeWidth={2.25} />
+            New project
+          </Link>
+        }
+      />
+
+      <div className="space-y-5 px-5 py-6 sm:px-8">
+        <StaleContent>
+          <div className="space-y-5">
+            <DashboardStats
+              totalActive={ongoingProjects.length}
+              videosInProduction={ongoingVideos}
+              behindProjects={behindProjects.length}
+              behindVideos={behindVideos}
+              behindFromYear={behindProjects.length > 0 ? previousYearName : null}
+              overdueProjects={globalOverdue}
+              overdueVideos={globalOverdueVideos}
+              totalCompleted={globalComplete.length}
+              videosCompleted={globalCompletedVideos}
+              activeYearName={scopingToYear ? yearScope.active?.name ?? null : null}
+            />
+
+            <NeedsAttention
+              overdue={overdueItems}
+              inReview={reviewGroups}
+              reviewVideoCount={reviewVideoCount}
+              unassigned={unassignedItems}
+              readyToClose={readyToCloseItems}
+              reviewUndated={reviewUndated}
+              inheritedEditorVideos={inheritedEditorVideos}
+            />
+          </div>
+        </StaleContent>
+
+        {/* Unified Projects Workspace: status tabs + flush filter bar + table + pagination */}
+        <StatusTabsClient
+          statusFilter={statusFilter}
+          counts={{
+            ongoing: globalIncomplete.length,
+            completed: globalComplete.length,
+            pending: globalPending.length,
+            cancelled: globalCancelled.length,
+          }}
+          toolbar={
+            <DashboardFilters
+              embedded
+              categories={CATEGORY_FILTER_OPTIONS}
+              faculties={(faculties ?? []).map(f => ({ value: String(f.id), label: f.name }))}
+              terms={termOptions}
+              teamMembers={memberOptions(profiles)}
+              lecturers={(lecturers ?? []).map(l => ({ value: String(l.id), label: l.name ?? '' }))}
+              activeYearName={scopingToYear ? yearScope.active?.name ?? null : null}
+              filteredCount={count ?? 0}
+              totalCount={unfilteredTotals[statusFilter] ?? 0}
+            />
+          }
         >
-          <Plus className="h-4 w-4" />
-          New project request
-        </Link>
+          <StaleContent>
+            <DataTable embedded columns={columns} data={tableRows} />
+            {totalPages > 1 && (
+              <div className="border-t border-slate-100 bg-slate-50/40 px-4 py-3.5 sm:px-5">
+                <Pagination
+                  currentPage={currentPage}
+                  totalPages={totalPages}
+                  hasNextPage={currentPage < totalPages}
+                  hasPrevPage={currentPage > 1}
+                />
+              </div>
+            )}
+          </StaleContent>
+        </StatusTabsClient>
       </div>
-
-      {/* Above everything it controls. These filters narrow the four stat cards and the
-          triage panel as well as the table, but sat underneath both — so picking a faculty
-          changed four numbers that were off the top of the screen, with the control that
-          changed them out of sight below. */}
-      <DashboardFilters
-        categories={CATEGORY_FILTER_OPTIONS}
-        faculties={(faculties ?? []).map(f => ({ value: String(f.id), label: f.name }))}
-        terms={termOptions}
-        teamMembers={memberOptions(profiles)}
-        lecturers={(lecturers ?? []).map(l => ({ value: String(l.id), label: l.name ?? '' }))}
-        activeYearName={scopingToYear ? yearScope.active?.name ?? null : null}
-        filteredCount={count ?? 0}
-        totalCount={unfilteredTotals[statusFilter] ?? 0}
-      />
-
-      {/* Everything the filters control. The toolbar itself stays outside the veil so it is
-          always readable and always clickable — the way out of a stale view must never be
-          behind the blur that announces it. */}
-      <StaleContent>
-      <div className="space-y-6">
-      <DashboardStats
-        totalActive={ongoingProjects.length}
-        videosInProduction={ongoingVideos}
-        behindProjects={behindProjects.length}
-        behindVideos={behindVideos}
-        behindFromYear={behindProjects.length > 0 ? previousYearName : null}
-        overdueProjects={globalOverdue}
-        overdueVideos={globalOverdueVideos}
-        totalCompleted={globalComplete.length}
-        videosCompleted={globalCompletedVideos}
-        activeYearName={scopingToYear ? yearScope.active?.name ?? null : null}
-      />
-
-      <NeedsAttention
-        overdue={overdueItems}
-        inReview={reviewGroups}
-        reviewVideoCount={reviewVideoCount}
-        unassigned={unassignedItems}
-        readyToClose={readyToCloseItems}
-        reviewUndated={reviewUndated}
-        inheritedEditorVideos={inheritedEditorVideos}
-      />
-
-      <StatusTabsClient
-        statusFilter={statusFilter}
-        counts={{
-          ongoing: globalIncomplete.length,
-          completed: globalComplete.length,
-          pending: globalPending.length,
-          cancelled: globalCancelled.length,
-        }}
-      >
-        <DataTable columns={columns} data={tableRows} />
-        <div className="mt-8">
-          <Pagination
-            currentPage={currentPage}
-            totalPages={totalPages}
-            hasNextPage={currentPage < totalPages}
-            hasPrevPage={currentPage > 1}
-          />
-        </div>
-      </StatusTabsClient>
-      </div>
-      </StaleContent>
     </div>
     </FilterStatusProvider>
   );

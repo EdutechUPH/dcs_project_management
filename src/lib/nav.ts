@@ -17,20 +17,33 @@ import {
   type LucideIcon,
 } from 'lucide-react';
 
-export type NavItem = { title: string; href: string; icon: LucideIcon };
+export type NavGroup = 'workspace' | 'insights' | 'system';
+
+export type NavItem = {
+  title: string;
+  href: string;
+  icon: LucideIcon;
+  group: NavGroup;
+};
+
+export const NAV_GROUP_LABELS: Record<NavGroup, string> = {
+  workspace: 'Workspace',
+  insights: 'Insights',
+  system: 'System',
+};
 
 /** The sidebar, in order. */
 export const NAV_ITEMS: NavItem[] = [
-  { title: 'Dashboard', href: '/', icon: LayoutDashboard },
-  { title: 'My Projects', href: '/my-projects', icon: FolderOpen },
-  { title: 'Analytics', href: '/analytics', icon: BarChart3 },
+  { title: 'Projects', href: '/', icon: LayoutDashboard, group: 'workspace' },
+  { title: 'My Projects', href: '/my-projects', icon: FolderOpen, group: 'workspace' },
+  { title: 'Team Workload', href: '/workload', icon: Users, group: 'workspace' },
+  { title: 'Analytics', href: '/analytics', icon: BarChart3, group: 'insights' },
   // Next to Analytics because they read the same numbers, but its own destination rather
   // than a tab inside it: analytics is for exploring, this produces a document every
   // member needs their own copy of.
-  { title: 'Reports', href: '/reports', icon: FileText },
-  { title: 'Team Workload', href: '/workload', icon: Users },
-  { title: 'Quality Standard', href: '/quality', icon: ClipboardCheck },
-  { title: 'Admin', href: '/admin', icon: Settings },
+  { title: 'Reports', href: '/reports', icon: FileText, group: 'insights' },
+  { title: 'Quality Standard', href: '/quality', icon: ClipboardCheck, group: 'system' },
+  { title: 'Admin', href: '/admin', icon: Settings, group: 'system' },
 ];
 
 /**
@@ -59,7 +72,14 @@ const EXTRA_TITLES: Record<string, string> = {
  * collect one thing and move on. The mobile header hides itself on these rather than
  * offering a menu that either cannot be used or invites the reader to abandon the form.
  */
-const NO_CHROME = ['/login', '/auth', '/feedback', '/onboarding', '/account-disabled'];
+const NO_CHROME = [
+  '/login',
+  '/auth',
+  '/feedback',
+  '/onboarding',
+  '/pending-approval',
+  '/account-disabled',
+];
 
 export function hidesAppChrome(pathname: string): boolean {
   return NO_CHROME.some(route => pathname === route || pathname.startsWith(`${route}/`));

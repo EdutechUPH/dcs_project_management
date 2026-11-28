@@ -1,6 +1,7 @@
 // src/app/analytics/page.tsx
 import Link from "next/link";
 import { createClient } from "@/lib/supabase/server";
+import { PageHeader } from "@/components/PageHeader";
 import AnalyticsFilters from "./AnalyticsFilters";
 import { FilterStatusProvider, StaleBanner, StaleContent } from "@/components/insight/FilterStatus";
 import PortfolioBreakdown from "./PortfolioBreakdown";
@@ -973,21 +974,19 @@ export default async function AnalyticsPage(props: {
     "rounded-lg text-sm font-medium text-gray-600 data-[state=active]:bg-white data-[state=active]:text-gray-900 data-[state=active]:shadow-sm transition-all";
 
   return (
-    <div className="space-y-6 p-8">
-      <div className="flex flex-wrap items-end justify-between gap-4">
-        <div className="space-y-1.5">
-          <div className="flex flex-wrap items-center gap-2.5">
-            <h1 className="text-3xl font-bold tracking-tight text-gray-900">Analytics</h1>
-            {/* Repeated at the title because the toolbar scrolls out of view on long tabs,
-                and a screenshot of a filtered chart should still say so. */}
-            {isFiltered && (
-              <span className="inline-flex items-center gap-1.5 rounded-full border border-blue-200 bg-blue-50 px-2.5 py-1 text-xs font-semibold text-blue-800">
-                <Filter className="h-3 w-3" strokeWidth={2.5} />
-                Filtered
-              </span>
-            )}
-          </div>
-          <p className="text-sm text-gray-500">
+    <div className="min-h-screen bg-[#f6f8fb]">
+      <PageHeader
+        title="Analytics"
+        meta={
+          isFiltered ? (
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-blue-200 bg-blue-50 px-2.5 py-0.5 text-xs font-semibold text-blue-800">
+              <Filter className="h-3 w-3" strokeWidth={2.5} />
+              Filtered
+            </span>
+          ) : undefined
+        }
+        description={
+          <>
             {scope === "activity" ? (
               <>
                 <span className="font-medium text-[color:var(--brand-ink)]">
@@ -1000,14 +999,14 @@ export default async function AnalyticsPage(props: {
             ) : (
               usingYearDefault && yearScope.active && (
                 <>
-                  <span className="font-medium text-gray-700">{yearScope.active.name} terms</span>
+                  <span className="font-medium text-slate-700">{yearScope.active.name} terms</span>
                   {" · "}
                 </>
               )
             )}
             {isFiltered ? (
               <>
-                <span className="font-medium text-gray-700">
+                <span className="font-medium text-slate-700">
                   {videos.length.toLocaleString()} of {totalVideoCount.toLocaleString()} videos
                 </span>{" "}
                 across {projectIdsInScope.length}{" "}
@@ -1022,15 +1021,17 @@ export default async function AnalyticsPage(props: {
             {" · "}
             {formatMinutes(totalFinishedRuntimeMinutes)} of finished runtime ·{" "}
             {leaderboardData.length} credited {leaderboardData.length === 1 ? "editor" : "editors"}
-          </p>
-        </div>
-        <Link
-          href="/"
-          className="text-sm font-medium text-gray-500 transition-colors hover:text-gray-900"
-        >
-          ← Back to Projects
-        </Link>
-      </div>
+          </>
+        }
+        actions={
+          <Link
+            href="/reports"
+            className="inline-flex items-center rounded-lg border border-slate-200 bg-white px-3.5 py-2 text-[13px] font-medium text-slate-700 shadow-2xs transition-colors duration-150 hover:border-slate-300 hover:bg-slate-50 hover:text-slate-900"
+          >
+            Open printable reports
+          </Link>
+        }
+      />
 
       <FilterStatusProvider>
         {/* One banner per page; the veil below may be applied to as many regions as needed. */}
@@ -1053,8 +1054,9 @@ export default async function AnalyticsPage(props: {
         />
 
         <StaleContent>
+          <div className="px-5 py-6 sm:px-8">
           <Tabs defaultValue="overview" className="space-y-6">
-        <TabsList className="grid h-11 w-full grid-cols-3 rounded-xl bg-gray-100/80 p-1">
+        <TabsList className="grid h-11 w-full grid-cols-3 rounded-xl bg-slate-200/70 p-1">
           <TabsTrigger value="overview" className={tabTrigger}>Delivery & Flow</TabsTrigger>
           <TabsTrigger value="team" className={tabTrigger}>Team Performance</TabsTrigger>
           <TabsTrigger value="feedback" className={tabTrigger}>Quality & Feedback</TabsTrigger>
@@ -1218,6 +1220,7 @@ export default async function AnalyticsPage(props: {
           <FeedbackCommentsList entries={feedbackCommentEntries} />
         </TabsContent>
           </Tabs>
+          </div>
         </StaleContent>
       </FilterStatusProvider>
     </div>

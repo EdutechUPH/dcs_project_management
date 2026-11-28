@@ -19,6 +19,7 @@ import {
 import { isVideoAi } from '@/lib/project-categories';
 import { roleTheme } from '@/lib/roles';
 import { type Project } from '@/lib/types';
+import { PageHeader } from '@/components/PageHeader';
 import { BRAND_BUTTON_CLASS, TYPE } from '@/components/projects/FormPrimitives';
 import { cn } from '@/lib/utils';
 import MyProjectsWorkspace, {
@@ -425,48 +426,42 @@ export default async function MyProjectsPage({
   const theme = roleTheme(targetProfile.role);
 
   return (
-    <div className="min-h-full bg-slate-100/90">
-      <div className="mx-auto w-full max-w-[1440px] space-y-6 px-5 py-6 sm:px-10 sm:py-8">
-        {/* Header */}
-        <header className="flex flex-wrap items-end justify-between gap-4 border-b border-slate-200/90 pb-5">
-          <div>
-            <div className="flex flex-wrap items-center gap-2.5">
-              <h1 className={TYPE.pageTitle}>
-                {viewingOther ? `${targetProfile.full_name}’s Projects` : 'My Projects'}
-              </h1>
-              {targetProfile.role && (
-                <span
-                  className={cn(
-                    'rounded-full border px-2.5 py-0.5 text-xs font-semibold',
-                    theme.headingClass,
-                  )}
-                >
-                  {targetProfile.role}
-                </span>
+    <div className="min-h-full bg-[#f6f8fb]">
+      <PageHeader
+        title={viewingOther ? `${targetProfile.full_name}’s Projects` : 'My Projects'}
+        meta={
+          targetProfile.role ? (
+            <span
+              className={cn(
+                'rounded-full border px-2.5 py-0.5 text-xs font-semibold',
+                theme.headingClass,
               )}
-            </div>
-            <p className={cn('mt-1.5', TYPE.pageSubtitle)}>
-              {viewingOther
-                ? `Personal workspace queue for ${targetProfile.full_name} (including per-video editor assignments).`
-                : 'Your assigned projects, per-video edits, pending revisions, and upcoming deadlines.'}
-            </p>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2.5">
+            >
+              {targetProfile.role}
+            </span>
+          ) : undefined
+        }
+        description={
+          viewingOther
+            ? `Personal workspace queue for ${targetProfile.full_name} (including per-video editor assignments).`
+            : 'Your assigned projects, per-video edits, pending revisions, and upcoming deadlines.'
+        }
+        actions={
+          <>
             {yearScope.years.length > 0 && (
               <nav
                 aria-label="Academic year scope"
-                className="flex flex-wrap items-center gap-1 rounded-xl border border-slate-200/90 bg-white p-1 shadow-2xs"
+                className="flex flex-wrap items-center gap-1 rounded-xl border border-slate-200/90 bg-slate-50/80 p-1"
               >
                 {yearOptions.map(option => (
                   <Link
                     key={option.key}
                     href={option.href}
                     className={cn(
-                      'rounded-lg px-3 py-1.5 text-xs font-semibold transition-all sm:text-sm',
+                      'rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors duration-150 sm:text-[13px]',
                       option.current
-                        ? 'bg-[var(--brand-soft)] text-[color:var(--brand-ink)] ring-1 ring-[var(--brand-border)]'
-                        : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900',
+                        ? 'bg-white text-[color:var(--brand-ink)] shadow-2xs ring-1 ring-[var(--brand-border)]'
+                        : 'text-slate-600 hover:bg-white/70 hover:text-slate-900',
                     )}
                   >
                     {option.label}
@@ -477,7 +472,7 @@ export default async function MyProjectsPage({
 
             <Link
               href={`/reports?member=${targetId}`}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-sm font-semibold text-slate-700 shadow-2xs transition-colors hover:border-[var(--brand-border)] hover:bg-[var(--brand-soft)] hover:text-[color:var(--brand-ink)]"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3.5 py-2 text-[13px] font-semibold text-slate-700 shadow-2xs transition-colors duration-150 hover:border-[var(--brand-border)] hover:bg-[var(--brand-soft)] hover:text-[color:var(--brand-ink)]"
             >
               <FileBarChart2 className="h-4 w-4" />
               {viewingOther ? 'Member Report' : 'My Report'}
@@ -486,15 +481,17 @@ export default async function MyProjectsPage({
             {currentProfile.role !== 'Digital Content Specialist' && (
               <Link
                 href="/projects/new"
-                className={cn(BRAND_BUTTON_CLASS, 'px-4 py-2 text-sm')}
+                className={cn(BRAND_BUTTON_CLASS, 'px-4 py-2 text-[13px]')}
               >
                 <Plus className="h-4 w-4" />
-                New Project
+                New project
               </Link>
             )}
-          </div>
-        </header>
+          </>
+        }
+      />
 
+      <div className="mx-auto w-full max-w-[1440px] space-y-6 px-5 py-6 sm:px-8">
         {/* 4-Column Personal KPI Snapshot Strip */}
         <section className="overflow-hidden rounded-2xl border border-slate-300/80 bg-white shadow-sm">
           <div className="grid grid-cols-1 divide-y divide-slate-200/80 sm:grid-cols-2 sm:divide-y-0 lg:grid-cols-4 lg:divide-x">

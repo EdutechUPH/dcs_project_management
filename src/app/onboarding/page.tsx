@@ -1,52 +1,76 @@
 // src/app/onboarding/page.tsx
 'use client';
 
-import { useActionState } from 'react';
+import { useActionState, useEffect, useMemo, useState } from 'react';
+import { UserCheck } from 'lucide-react';
 import { completeProfile } from './actions';
 import SubmitButton from '@/components/SubmitButton';
+import { createClient } from '@/lib/supabase/client';
 
 const initialState = { message: '' };
-const userRoles = ['Instructional Designer', 'Digital Content Specialist'];
 
 export default function OnboardingPage() {
+  const supabase = useMemo(() => createClient(), []);
   const [state, formAction] = useActionState(completeProfile, initialState);
+  const [fullName, setFullName] = useState('');
+
+  useEffect(() => {
+    supabase.auth.getUser().then(({ data: { user } }) => {
+      const metaName =
+        typeof user?.user_metadata?.full_name === 'string'
+          ? user.user_metadata.full_name.trim()
+          : '';
+      if (metaName) {
+        setFullName(prev => prev || metaName);
+      }
+    });
+  }, [supabase]);
 
   return (
-    <div className="flex justify-center items-center min-h-screen bg-gray-50">
-      <div className="w-full max-w-md p-8 bg-white rounded-lg shadow-md">
-        <h1 className="text-2xl font-bold mb-2">Complete Your Profile</h1>
-        <p className="text-gray-600 mb-6">Welcome! Please tell us a bit more about yourself.</p>
-        <form action={formAction} className="space-y-6">
+    <div className="flex min-h-screen items-center justify-center bg-[#f6f8fb] px-4 py-10">
+      <div className="w-full max-w-[420px] rounded-2xl border border-slate-200/90 bg-white p-7 shadow-[0_2px_12px_rgba(15,23,42,0.06)]">
+        <div className="mb-5 flex h-11 w-11 items-center justify-center rounded-xl border border-blue-200/80 bg-blue-50 text-[color:var(--brand)]">
+          <UserCheck className="h-5 w-5" />
+        </div>
+
+        <h1 className="font-display text-[22px] font-bold tracking-[-0.02em] text-slate-900">
+          Complete your profile
+        </h1>
+        <p className="mt-1.5 text-[13.5px] leading-relaxed text-slate-600">
+          Enter your full name as it should appear on projects and reports. An administrator will
+          approve your account and assign your team role right after.
+        </p>
+
+        <form action={formAction} className="mt-6 space-y-5">
           <div>
-            <label htmlFor="full_name" className="block text-sm font-medium text-gray-700">Full Name</label>
-            <input 
-              type="text" 
-              name="full_name" 
-              id="full_name" 
-              required 
-              className="mt-1 block w-full rounded-md border-gray-300 shadow-sm p-2"
+            <label
+              htmlFor="full_name"
+              className="block text-[13px] font-medium text-slate-700"
+            >
+              Full name
+            </label>
+            <input
+              type="text"
+              name="full_name"
+              id="full_name"
+              required
+              value={fullName}
+              onChange={e => setFullName(e.target.value)}
+              placeholder="e.g. Clarita Santoso"
+              className="mt-1.5 block h-10 w-full rounded-lg border border-slate-200 bg-white px-3 text-[14px] text-slate-900 placeholder:text-slate-400 transition-colors duration-150 focus:border-[var(--brand)] focus:outline-none focus:ring-2 focus:ring-[var(--brand-ring)]"
             />
           </div>
-          <div>
-            <label htmlFor="role" className="block text-sm font-medium text-gray-700">Your Role</label>
-            <select 
-              name="role" 
-              id="role" 
-              required 
-              className="mt-1 block w-full rounded-md border-gray-300 shadow-sm p-2"
+
+          <div className="space-y-2.5">
+            <SubmitButton
+              className="inline-flex h-10 w-full cursor-pointer items-center justify-center rounded-lg bg-[var(--brand)] px-4 text-[14px] font-semibold text-white shadow-xs transition-colors duration-150 hover:bg-[var(--brand-hover)] disabled:opacity-60"
+              pendingText="Saving…"
             >
-              <option value="">Select your role...</option>
-              {userRoles.map(role => <option key={role}>{role}</option>)}
-            </select>
-          </div>
-          <div className="pt-2">
-            <SubmitButton 
-              className="w-full flex justify-center py-2 px-4 border border-transparent rounded-md shadow-sm text-sm font-medium text-white bg-gray-800 hover:bg-gray-700 disabled:bg-gray-400"
-              pendingText="Saving..."
-            >
-              Save and Continue
+              Continue
             </SubmitButton>
-            {state?.message && <p className="text-sm text-red-500 mt-2 text-center">{state.message}</p>}
+            {state?.message && (
+              <p className="text-center text-[13px] text-rose-600">{state.message}</p>
+            )}
           </div>
         </form>
       </div>

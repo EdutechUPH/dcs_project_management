@@ -366,10 +366,10 @@ export default function AnalyticsFilters({
   return (
     <div
       className={cn(
-        "relative z-20 -mx-8 border-b px-8 backdrop-blur md:sticky md:top-0",
+        "relative z-20 border-b px-5 backdrop-blur-md sm:px-8 md:sticky md:top-0",
         hasFilters
-          ? "border-blue-200 bg-blue-50/90 supports-[backdrop-filter]:bg-blue-50/75"
-          : "border-gray-200 bg-white/95 supports-[backdrop-filter]:bg-white/85"
+          ? "border-blue-200/90 bg-blue-50/90 supports-[backdrop-filter]:bg-blue-50/80"
+          : "border-slate-200/85 bg-white/95 supports-[backdrop-filter]:bg-white/85"
       )}
     >
       <div className="divide-y divide-gray-200/70">

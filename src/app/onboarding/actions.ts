@@ -3,48 +3,60 @@
 
 import { createClient } from '@/lib/supabase/server';
 import { redirect } from 'next/navigation';
-import { revalidatePath } from 'next/cache'; // ✅ import this
+import { revalidatePath } from 'next/cache';
 
-// Define a type for the form state
 type FormState = {
   message: string;
 };
 
 export async function completeProfile(
-  prevState: FormState,
-  formData: FormData
+  _prevState: FormState,
+  formData: FormData,
 ): Promise<FormState> {
   const supabase = await createClient();
 
-  const { data: { user }, error: userErr } = await supabase.auth.getUser();
+  const {
+    data: { user },
+    error: userErr,
+  } = await supabase.auth.getUser();
+
   if (userErr) {
     console.error('getUser error:', userErr);
   }
   if (!user) {
-    return { message: 'User not found.' };
+    return { message: 'Session expired. Please sign in again.' };
   }
 
-  const fullName = (formData.get('full_name') as string | null) ?? '';
+  const fullName = ((formData.get('full_name') as string | null) ?? '').trim();
 
   if (!fullName) {
-    return { message: 'Please fill out all fields.' };
+    return { message: 'Please enter your full name.' };
   }
 
-  // Update profile with name only. Role remains null (default) -> Pending Approval.
-  const { error: updateErr } = await supabase
+  // Update profile with name only. Role stays NULL until an Admin approves & assigns it.
+  const { data: updated, error: updateErr } = await supabase
     .from('profiles')
-    .update({
-      full_name: fullName,
-      // role is explicitly NOT updated here, keeping it null
-    })
-    .eq('id', user.id);
+    .update({ full_name: fullName })
+    .eq('id', user.id)
+    .select('id, role')
+    .maybeSingle();
 
   if (updateErr) {
     console.error('Error updating profile:', updateErr);
-    return { message: 'Database error: Could not update profile.' };
+    return { message: 'Could not save your profile. Please try again.' };
   }
 
-  // Revalidate the home layout/header, then redirect
+  // Fallback if the auth.users trigger didn't create a profile row yet
+  if (!updated) {
+    const { error: insertErr } = await supabase
+      .from('profiles')
+      .insert({ id: user.id, full_name: fullName, role: null });
+    if (insertErr) {
+      console.error('Error inserting profile:', insertErr);
+      return { message: 'Could not create your profile. Please contact an administrator.' };
+    }
+  }
+
   revalidatePath('/', 'layout');
-  redirect('/');
+  redirect(updated?.role ? '/' : '/pending-approval');
 }

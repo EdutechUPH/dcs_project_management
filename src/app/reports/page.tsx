@@ -19,6 +19,7 @@ import {
 import MemberReport, { type ReportMember, type TeamTotals } from './MemberReport';
 import TeamReport from './TeamReport';
 import ReportControls from './ReportControls';
+import { PageHeader } from '@/components/PageHeader';
 import { FilterStatusProvider, StaleBanner, StaleContent } from '@/components/insight/FilterStatus';
 
 export const revalidate = 0;
@@ -231,13 +232,17 @@ export default async function ReportsPage({
 
     return (
         <FilterStatusProvider>
-        <div className="min-h-screen bg-gray-100 print:min-h-0 print:bg-white">
+        <div className="min-h-screen bg-[#f6f8fb] print:min-h-0 print:bg-white">
             <StaleBanner top="top-20" />
 
-            <div className="p-8 print:hidden">
-                <div className="mx-auto max-w-5xl">
-                    <h1 className="text-3xl font-bold tracking-tight text-gray-900">Reports</h1>
+            <PageHeader
+                title="Reports"
+                description="Printable A4 team summaries and individual contributor sheets ready to save as PDF."
+                maxWidth="5xl"
+            />
 
+            <div className="px-5 pt-5 pb-6 sm:px-8 print:hidden">
+                <div className="mx-auto max-w-5xl">
                     <ReportControls
                         view={view}
                         scope={scope}

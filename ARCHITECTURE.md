@@ -177,7 +177,7 @@ src/
 │   ├── insight/              the design system — see §8
 │   ├── projects/             shared form & workspace primitives (`FormPrimitives.tsx`, `LecturerCombobox.tsx`)
 │   ├── ui/                   shadcn primitives (20 files, incl. polished `select.tsx` & `searchable-select.tsx`)
-│   ├── Sidebar, MobileHeader, CheckboxFilter, Pagination, ConfirmationModal
+│   ├── Sidebar, MobileHeader, PageHeader, CheckboxFilter, Pagination, ConfirmationModal
 │   └── AdminSidebar          role-aware sticky sidebar + mobile pill bar with live status badges
 │
 └── lib/

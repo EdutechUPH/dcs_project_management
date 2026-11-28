@@ -2,23 +2,50 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { createClient } from '@/lib/supabase/middleware';
 
+function sanitizeNext(next: string | null): string {
+  if (!next || !next.startsWith('/') || next.startsWith('//')) return '/';
+  return next;
+}
+
 export async function middleware(request: NextRequest) {
-  const { supabase, response } = createClient(request);
+  const { supabase, getResponse } = createClient(request);
   const { data: { user } } = await supabase.auth.getUser();
 
-  const publicRoutes = ['/login', '/auth/callback', '/feedback'];
-  const isOnPublicRoute = publicRoutes.some(route => request.nextUrl.pathname.startsWith(route));
-  const isOnOnboarding = request.nextUrl.pathname.startsWith('/onboarding');
+  // Helper that preserves any refreshed Supabase session cookies on redirect responses.
+  const redirectWithCookies = (target: URL) => {
+    const redirectResponse = NextResponse.redirect(target);
+    getResponse().cookies.getAll().forEach(cookie => {
+      redirectResponse.cookies.set(cookie);
+    });
+    redirectResponse.headers.set('Cache-Control', 'private, no-store');
+    return redirectResponse;
+  };
+
+  const pathname = request.nextUrl.pathname;
+  const publicRoutes = ['/login', '/auth/callback', '/auth/confirm', '/feedback'];
+  const isOnPublicRoute = publicRoutes.some(route => pathname.startsWith(route));
+  const isOnLogin = pathname === '/login';
+  const isPasswordUpdate = isOnLogin && request.nextUrl.searchParams.get('mode') === 'update-password';
+  const isOnOnboarding = pathname.startsWith('/onboarding');
+  const isPendingPage = pathname === '/pending-approval';
+  const isDisabledPage = pathname === '/account-disabled';
 
   // If user is not logged in and is trying to access a protected route, redirect to login
   if (!user && !isOnPublicRoute) {
     const url = request.nextUrl.clone();
     url.pathname = '/login';
-    url.searchParams.set('next', request.nextUrl.pathname);
-    return NextResponse.redirect(url);
+    url.searchParams.set('next', pathname);
+    return redirectWithCookies(url);
   }
 
   if (user) {
+    // Allow auth callback & password-update form to run without redirecting away mid-flow.
+    if (pathname.startsWith('/auth/') || isPasswordUpdate) {
+      const res = getResponse();
+      res.headers.set('Cache-Control', 'private, no-store');
+      return res;
+    }
+
     // Fetch profile for the logged-in user (graceful fallback if `is_active` migration isn't applied yet)
     const profileRes = await supabase
       .from('profiles')
@@ -41,83 +68,59 @@ export async function middleware(request: NextRequest) {
         : profileRes.data;
 
     const role = profile?.role;
+    const hasName = Boolean(profile?.full_name?.trim());
     const isActive = profile?.is_active !== false;
-    const isPendingPage = request.nextUrl.pathname === '/pending-approval';
-    const isDisabledPage = request.nextUrl.pathname === '/account-disabled';
 
     // 0. DEACTIVATED ACCOUNT CHECK
-    // Former / moved team members keep their historical KPI records but are blocked from the app.
     if (!isActive) {
-      if (!isDisabledPage && !isOnPublicRoute) {
-        return NextResponse.redirect(new URL('/account-disabled', request.url));
+      if (!isDisabledPage && !pathname.startsWith('/feedback')) {
+        return redirectWithCookies(new URL('/account-disabled', request.url));
       }
-      return response;
+      const res = getResponse();
+      res.headers.set('Cache-Control', 'private, no-store');
+      return res;
     }
 
     if (isActive && isDisabledPage) {
-      return NextResponse.redirect(new URL('/', request.url));
+      return redirectWithCookies(new URL('/', request.url));
     }
 
-    // 1. PENDING APPROVAL CHECK
-    // If user has no role (or is explicitly "Pending" if we had that status), block access.
-    // Allow them to be on onboarding (to set name) or pending-approval page.
-    if (!role && profile?.full_name && !isOnOnboarding && !isPendingPage) {
-      return NextResponse.redirect(new URL('/pending-approval', request.url));
+    // 1. ONBOARDING CHECK (no name yet -> collect full name)
+    if (!hasName && !isOnOnboarding && !pathname.startsWith('/feedback')) {
+      return redirectWithCookies(new URL('/onboarding', request.url));
     }
 
-    // If approved user tries to go to pending page, send them home
-    if (role && isPendingPage) {
-      return NextResponse.redirect(new URL('/', request.url));
+    // 2. PENDING APPROVAL CHECK (has name, awaiting admin role assignment)
+    if (!role && hasName && !isPendingPage && !pathname.startsWith('/feedback')) {
+      return redirectWithCookies(new URL('/pending-approval', request.url));
     }
 
-    // 2. ONBOARDING CHECK
-    // If profile is incomplete (no name), force onboarding.
-    if (!profile?.full_name && !isOnOnboarding) {
-      return NextResponse.redirect(new URL('/onboarding', request.url));
+    // 3. ALREADY APPROVED USER ON AUTH/HOLDING PAGES -> send straight into the app
+    if (role && hasName && (isOnLogin || isOnOnboarding || isPendingPage)) {
+      const next = sanitizeNext(request.nextUrl.searchParams.get('next'));
+      return redirectWithCookies(new URL(next, request.url));
     }
 
-    // 3. ADMIN ROUTE PROTECTION
-    const isAdminRoute = request.nextUrl.pathname.startsWith('/admin');
-    const isManageUsers = request.nextUrl.pathname.startsWith('/admin/users');
+    // 4. ADMIN ROUTE PROTECTION
+    const isAdminRoute = pathname.startsWith('/admin');
+    const isManageUsers = pathname.startsWith('/admin/users');
 
-    if (isAdminRoute) {
-      // "Manage Users" is strictly ADMIN only
-      if (isManageUsers && role !== 'Admin') {
-        // Redirect non-admins back to main admin dashboard (or home if they can't be there)
-        return NextResponse.redirect(new URL('/admin', request.url));
-      }
-
-      // Other /admin routes are visible to all approved staff (ID, DCS, Admin)
-      // because we want them to use the dashboard, even if "Manage Users" is hidden UI-side.
-      // However, if we wanted to block them from "Terms" etc we could do it here.
-      // For now, consistent with plan: General Admin view is open.
-      // BUT wait, "Faculties/Terms" are "Manage Content". Plan said: Admin/ID/DCS/Approved?
-      // Let's stick to: Everyone can SEE /admin (dashboard), but specific sub-routes might need protection?
-      // Plan says: "Manage Content (Faculties/Terms) -> Admin / ID / DCS"
-      // So actually, ALL approved users can access /admin routes EXCEPT /admin/users.
+    if (isAdminRoute && isManageUsers && role !== 'Admin') {
+      return redirectWithCookies(new URL('/admin', request.url));
     }
   }
 
-  return response;
+  const res = getResponse();
+  if (user) {
+    res.headers.set('Cache-Control', 'private, no-store');
+  }
+  return res;
 }
 
 export const config = {
   matcher: [
     /*
-     * Runs on PAGE requests only.
-     *
-     * Every request that reaches this middleware costs a `getUser()` — a network call to
-     * the Supabase Auth server — plus a `profiles` query. The previous matcher excluded
-     * only `_next/static`, `_next/image` and the favicon, which let two expensive things
-     * through:
-     *
-     *   · `/_next/webpack-hmr`, the dev hot-reload channel, which POLLS CONTINUOUSLY.
-     *     Every poll was a fresh auth round trip, which is what exhausted the auth rate
-     *     limit and started bouncing real page loads to /login with a 429.
-     *   · every file in /public — each image on a page cost its own auth call.
-     *
-     * Excluding all of `_next` and anything with a static file extension leaves the
-     * middleware doing what it is for: guarding pages.
+     * Runs on PAGE requests only (excludes _next and static assets).
      */
     '/((?!_next|favicon.ico|.*\\.(?:svg|png|jpg|jpeg|gif|webp|avif|ico|woff|woff2|ttf|otf|css|js|map)$).*)',
   ],

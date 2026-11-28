@@ -27,6 +27,8 @@ type DashboardFiltersProps = {
     filteredCount: number;
     /** Projects in this status tab ignoring the dimension filters and search. */
     totalCount: number;
+    /** Render flush inside the Projects workspace card rather than as a standalone box. */
+    embedded?: boolean;
 };
 
 /** The dimension filters, in the order they appear. Keys are the URL params. */
@@ -49,6 +51,7 @@ export default function DashboardFilters({
     activeYearName,
     filteredCount,
     totalCount,
+    embedded = false,
 }: DashboardFiltersProps) {
     const router = useRouter();
     const pathname = usePathname();
@@ -198,27 +201,10 @@ export default function DashboardFilters({
     // Chips — the answer to "why is this list shorter than I expected?"
     // ---------------------------------------------------------------------
     type Chip = { id: string; label: string; title?: string; onRemove: () => void };
-    const chips: Chip[] = [];
-
-    if (yearIsDefault) {
-        chips.push({
-            id: 'academic-year',
-            label: `Academic year: ${activeYearName}`,
-            // Says what it actually does. The year narrows COMPLETED work only, so on the
-            // Ongoing tab it hides nothing and the count beside it reads "6 of 6" — which
-            // looks like a broken filter unless the rule is stated somewhere.
-            title:
-                'Scopes completed work to this academic year. Ongoing, pending and overdue '
-                + 'projects are shown from every year, so nothing live is hidden.',
-            // Passing `true` writes term='' explicitly: the reader has now expressed a
-            // preference, and without the flag the next unrelated change would drop the
-            // param again and silently re-apply the year.
-            onRemove: () => applyWith({ ...selected, term: [] }, true),
-        });
-    }
+    const userChips: Chip[] = [];
 
     if (activeQuery) {
-        chips.push({
+        userChips.push({
             id: 'query',
             label: `Search: “${activeQuery}”`,
             onRemove: () => push(buildParams(selected, '')),
@@ -226,14 +212,11 @@ export default function DashboardFilters({
     }
 
     (Object.keys(DIMENSION_LABELS) as DimensionKey[]).forEach(key => {
-        // The whole year is already one chip above; three more reading "Term: 1251",
-        // "Term: 1252", "Term: 1253" describe the same scope in pieces the reader has to
-        // reassemble, and removing one leaves a partial year nobody asked for.
         if (key === 'term' && yearIsDefault) return;
 
         selected[key].forEach(value => {
             const option = optionsFor[key].find(o => o.value === value);
-            chips.push({
+            userChips.push({
                 id: `${key}:${value}`,
                 label: `${DIMENSION_LABELS[key]}: ${option?.label.trim() || value}`,
                 onRemove: () => applyWith({ ...selected, [key]: selected[key].filter(v => v !== value) }),
@@ -241,30 +224,38 @@ export default function DashboardFilters({
         });
     });
 
-    const hasFilters = chips.length > 0;
+    const hasUserFilters = userChips.length > 0;
     const hiddenCount = Math.max(0, totalCount - filteredCount);
 
     return (
         <div
             className={cn(
-                'relative rounded-xl border px-4 transition-colors',
-                hasFilters ? 'border-blue-200 bg-blue-50/70' : 'border-gray-200 bg-white'
+                'relative transition-colors duration-150',
+                embedded
+                    ? cn(
+                        'border-b border-slate-200/80 px-4 sm:px-5',
+                        hasUserFilters ? 'bg-blue-50/45' : 'bg-white',
+                    )
+                    : cn(
+                        'rounded-xl border px-4',
+                        hasUserFilters ? 'border-blue-200 bg-blue-50/70' : 'border-gray-200 bg-white',
+                    ),
             )}
         >
-            {/* Row 1 — search and the three dimensions */}
+            {/* Row 1 — search, dimension filters, and calm academic-year scope control */}
             <div className="flex flex-col gap-2 py-3 sm:flex-row sm:flex-wrap sm:items-center">
                 <div className="relative w-full sm:w-64">
-                    <Search className="pointer-events-none absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400" />
+                    <Search className="pointer-events-none absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
                     <input
                         type="search"
                         placeholder="Search course name…"
                         defaultValue={activeQuery}
                         onChange={e => handleSearch(e.target.value)}
-                        className="h-9 w-full rounded-md border border-gray-200 bg-white pl-8 pr-2 text-sm outline-none placeholder:text-gray-400 focus:border-blue-300 focus:ring-2 focus:ring-blue-100"
+                        className="h-9 w-full rounded-lg border border-slate-200 bg-white pl-8 pr-2.5 text-[13.5px] text-slate-900 outline-none placeholder:text-slate-400 transition-colors duration-150 focus:border-[var(--brand)] focus:ring-2 focus:ring-[var(--brand-ring)]"
                     />
                 </div>
 
-                <span aria-hidden className="hidden h-5 w-px bg-gray-200 sm:block" />
+                <span aria-hidden className="hidden h-5 w-px bg-slate-200 sm:block" />
 
                 <CheckboxFilter
                     title="Category"
@@ -304,36 +295,55 @@ export default function DashboardFilters({
                     onChange={v => setDimension('teamMember', v)}
                     onOpenChange={handlePanelOpenChange}
                 />
+
+                {/* Quiet scope control — keeps the default academic year transparent without turning the whole bar blue */}
+                {yearIsDefault && (
+                    <div
+                        className="flex items-center gap-2 text-[12px] text-slate-500 xl:ml-auto"
+                        title="Scopes completed work to this academic year. Ongoing, pending and overdue projects are shown from every year."
+                    >
+                        <span className="whitespace-nowrap">
+                            Scope: <span className="font-medium text-slate-700">{activeYearName}</span>
+                        </span>
+                        <button
+                            type="button"
+                            onClick={() => applyWith({ ...selected, term: [] }, true)}
+                            className="cursor-pointer whitespace-nowrap rounded-md border border-slate-200 bg-slate-50 px-2 py-0.5 text-[11.5px] font-medium text-slate-600 transition-colors duration-150 hover:border-slate-300 hover:bg-white hover:text-slate-900"
+                        >
+                            All years
+                        </button>
+                    </div>
+                )}
             </div>
 
-            {/* Row 2 — states that this is a subset, names it, and offers the way out */}
-            {hasFilters && (
-                <div className="flex flex-wrap items-center gap-2 border-t border-dashed border-blue-200/70 py-2.5">
-                    <span className="inline-flex items-center gap-1.5 rounded-full bg-blue-600 py-1 pl-2 pr-2.5 text-xs font-semibold text-white">
+            {/* Row 2 — only shown when the user actively applies a search or dimension filter */}
+            {hasUserFilters && (
+                <div className="flex flex-wrap items-center gap-2 border-t border-dashed border-blue-200/80 py-2.5">
+                    <span className="inline-flex items-center gap-1.5 rounded-full bg-[var(--brand)] py-0.5 pl-2 pr-2.5 text-[11.5px] font-semibold text-white">
                         <Filter className="h-3 w-3" strokeWidth={2.5} />
-                        Filtered view
+                        Filtered
                     </span>
 
-                    <span className="text-xs text-blue-900/80">
-                        <span className="font-semibold">{filteredCount.toLocaleString()}</span> of{' '}
+                    <span className="text-[12px] tabular-nums text-slate-600">
+                        <span className="font-semibold text-slate-900">{filteredCount.toLocaleString()}</span> of{' '}
                         {totalCount.toLocaleString()} in this tab
                         {hiddenCount > 0 && ` · ${hiddenCount.toLocaleString()} hidden`}
                     </span>
 
                     <span aria-hidden className="h-4 w-px bg-blue-200" />
 
-                    {chips.map(chip => (
+                    {userChips.map(chip => (
                         <span
                             key={chip.id}
                             title={chip.title}
-                            className="inline-flex items-center gap-1 rounded-full border border-blue-200 bg-white py-0.5 pl-2.5 pr-1 text-xs text-blue-900"
+                            className="inline-flex items-center gap-1 rounded-full border border-blue-200 bg-white py-0.5 pl-2.5 pr-1 text-[12px] text-slate-800"
                         >
                             <span className="max-w-[220px] truncate">{chip.label}</span>
                             <button
                                 type="button"
                                 onClick={chip.onRemove}
                                 aria-label={`Remove filter ${chip.label}`}
-                                className="rounded-full p-0.5 text-blue-400 transition-colors hover:bg-blue-100 hover:text-blue-800"
+                                className="cursor-pointer rounded-full p-0.5 text-slate-400 transition-colors duration-150 hover:bg-blue-50 hover:text-blue-700"
                             >
                                 <X className="h-3 w-3" />
                             </button>
@@ -345,16 +355,16 @@ export default function DashboardFilters({
                         size="sm"
                         onClick={clearAll}
                         disabled={isPending}
-                        className="ml-auto h-7 border-gray-300 bg-white text-xs font-medium text-gray-700 hover:border-red-200 hover:bg-red-50 hover:text-red-700"
+                        className="ml-auto h-7 border-slate-200 bg-white text-[12px] font-medium text-slate-700 hover:border-red-200 hover:bg-red-50 hover:text-red-700"
                     >
                         <RotateCcw className="mr-1.5 h-3 w-3" />
-                        Clear {chips.length === 1 ? 'filter' : 'all filters'}
+                        Clear {userChips.length === 1 ? 'filter' : 'all filters'}
                     </Button>
                 </div>
             )}
 
-            <div className="absolute inset-x-0 bottom-0 h-0.5 overflow-hidden rounded-b-xl">
-                {isPending && <div className="h-full w-full animate-pulse bg-blue-500" />}
+            <div className={cn('absolute inset-x-0 bottom-0 h-0.5 overflow-hidden', !embedded && 'rounded-b-xl')}>
+                {isPending && <div className="h-full w-full animate-pulse bg-[var(--brand)]" />}
             </div>
         </div>
     );

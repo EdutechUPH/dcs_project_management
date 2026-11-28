@@ -39,17 +39,17 @@ export function MobileHeader() {
     if (hidesAppChrome(pathname)) return null;
 
     return (
-        <header className="sticky top-0 z-40 flex h-14 shrink-0 items-center gap-1 border-b border-gray-200 bg-white/90 px-2 backdrop-blur-sm md:hidden print:hidden">
+        <header className="sticky top-0 z-40 flex h-14 shrink-0 items-center gap-2 border-b border-slate-200/80 bg-white/90 px-3 backdrop-blur-md md:hidden print:hidden">
             {mounted ? (
                 <Sheet open={open} onOpenChange={setOpen}>
                     <SheetTrigger asChild>
-                        <Button variant="ghost" size="icon" aria-label="Open navigation menu">
+                        <Button variant="ghost" size="icon" aria-label="Open navigation menu" className="text-slate-700 hover:bg-slate-100">
                             <Menu className="h-5 w-5" />
                         </Button>
                     </SheetTrigger>
                     <SheetContent
                         side="left"
-                        className="w-72 border-r-gray-800 bg-gray-900 p-0 text-white"
+                        className="w-72 border-r-white/10 bg-[#0b1220] p-0 text-white"
                     >
                         <SheetTitle className="sr-only">Navigation menu</SheetTitle>
                         <Sidebar mobile />
@@ -61,7 +61,7 @@ export function MobileHeader() {
 
             {/* An h2, not an h1: every page already owns its own h1, and a bar that repeats
                 the page name at the same level gives a screen reader two titles for one page. */}
-            <h2 className="truncate text-sm font-semibold tracking-tight text-gray-900">
+            <h2 className="font-display truncate text-[15px] font-semibold tracking-tight text-slate-900">
                 {pageTitle(pathname)}
             </h2>
         </header>

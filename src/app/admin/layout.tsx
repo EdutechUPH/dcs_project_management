@@ -33,7 +33,7 @@ export default async function AdminLayout({
   const duplicateContactsCount = findDuplicateLecturerGroups(activeLecturers).length;
 
   return (
-    <div className="flex min-h-[calc(100vh-3.5rem)] flex-col bg-slate-100/90 lg:flex-row">
+    <div className="flex min-h-[calc(100vh-3.5rem)] flex-col bg-[#f6f8fb] lg:flex-row">
       <AdminSidebar
         userRole={userRole}
         activeYearName={activeYear?.name ?? null}

@@ -7,6 +7,7 @@ import { projectDeadlineState } from '@/lib/dates';
 import { isProjectOngoing, type MetricProject } from '@/lib/reports/metrics';
 import { MAIN_EDITOR_ROLE } from '@/lib/constants';
 import { isVideoAi, normalizeCategory } from '@/lib/project-categories';
+import { PageHeader } from '@/components/PageHeader';
 import { TYPE } from '@/components/projects/FormPrimitives';
 import { cn } from '@/lib/utils';
 import WorkloadList, {
@@ -400,41 +401,36 @@ export default async function WorkloadPage({
   ];
 
   return (
-    <div className="min-h-full bg-slate-100/90">
-      <div className="mx-auto w-full max-w-[1440px] space-y-6 px-5 py-6 sm:px-10 sm:py-8">
-        {/* Header */}
-        <header className="flex flex-wrap items-end justify-between gap-4 border-b border-slate-200/90 pb-5">
-          <div>
-            <h1 className={TYPE.pageTitle}>Team Workload</h1>
-            <p className={cn('mt-1.5', TYPE.pageSubtitle)}>
-              Live capacity across active staff — who has room for new work, and where active
-              videos or deadlines are stacked.
-            </p>
-          </div>
-
-          {yearScope.years.length > 0 && (
+    <div className="min-h-full bg-[#f6f8fb]">
+      <PageHeader
+        title="Team Workload"
+        description="Live capacity across active staff: who has room for new work, and where active videos or deadlines are stacked."
+        actions={
+          yearScope.years.length > 0 ? (
             <nav
               aria-label="Academic year scope"
-              className="flex flex-wrap items-center gap-1 rounded-xl border border-slate-200/90 bg-white p-1 shadow-2xs"
+              className="flex flex-wrap items-center gap-1 rounded-xl border border-slate-200/90 bg-slate-50/80 p-1"
             >
               {yearOptions.map(option => (
                 <Link
                   key={option.key}
                   href={option.href}
                   className={cn(
-                    'rounded-lg px-3 py-1.5 text-xs font-semibold transition-all sm:text-sm',
+                    'rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors duration-150 sm:text-[13px]',
                     option.current
-                      ? 'bg-[var(--brand-soft)] text-[color:var(--brand-ink)] ring-1 ring-[var(--brand-border)]'
-                      : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900',
+                      ? 'bg-white text-[color:var(--brand-ink)] shadow-2xs ring-1 ring-[var(--brand-border)]'
+                      : 'text-slate-600 hover:bg-white/70 hover:text-slate-900',
                   )}
                 >
                   {option.label}
                 </Link>
               ))}
             </nav>
-          )}
-        </header>
+          ) : undefined
+        }
+      />
 
+      <div className="mx-auto w-full max-w-[1440px] space-y-6 px-5 py-6 sm:px-8">
         {/* 4-Column Capacity Snapshot Strip */}
         <section className="overflow-hidden rounded-2xl border border-slate-300/80 bg-white shadow-sm">
           <div className="grid grid-cols-1 divide-y divide-slate-200/80 sm:grid-cols-2 sm:divide-y-0 lg:grid-cols-4 lg:divide-x">

@@ -77,7 +77,7 @@ export default function ReportControls({
     useReportFilterStatus({ isPending, isDirty, willApplyOnClose: panelOpen });
 
     return (
-        <div className="relative mt-5 flex flex-wrap items-center gap-3 rounded-xl border border-gray-200 bg-white px-4 py-3 print:hidden">
+        <div className="relative flex flex-wrap items-center gap-3 rounded-xl border border-slate-200/90 bg-white px-4 py-3 shadow-[0_1px_2px_rgba(15,23,42,0.04)] print:hidden">
             {/* Two documents, not two filters — a segmented control rather than another
                 dropdown, because which report you are looking at is the first thing to know
                 and should never be one entry in a list of options. */}

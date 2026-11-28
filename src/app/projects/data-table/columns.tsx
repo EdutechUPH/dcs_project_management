@@ -2,18 +2,12 @@
 
 import { ColumnDef } from "@tanstack/react-table"
 import { Project } from "@/lib/types"
-import { Button } from "@/components/ui/button"
-import { MoreHorizontal } from "lucide-react"
+import { ChevronDown } from "lucide-react"
 import { OutOfYearPill } from "@/components/insight/OutOfYearPill"
 import { StatusBadge } from "@/components/insight/StatusBadge"
 import Link from "next/link"
-import {
-    DropdownMenu,
-    DropdownMenuContent,
-    DropdownMenuItem,
-    DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu"
 import { INK, SERIES, STATUS } from "@/components/insight/tokens"
+import { cn } from "@/lib/utils"
 import {
     deadlineLabel,
     formatDate as formatDbDate,
@@ -40,16 +34,16 @@ export const columns: ColumnDef<Project>[] = [
             const subLabel = project.lecturers?.name || project.requester_name
             return (
                 <div className="min-w-0">
-                    {/* The row click expands; this link opens the project. Without stopPropagation
-                        a click would do both, expanding a row you are navigating away from. */}
+                    {/* Clicking the row OR this link opens the project; keeping <Link> preserves
+                        right-click / middle-click / Cmd+click to open in a new tab natively. */}
                     <Link
                         href={`/projects/${project.id}`}
                         onClick={e => e.stopPropagation()}
-                        className="font-medium text-gray-900 underline-offset-2 hover:text-blue-700 hover:underline"
+                        className="font-medium text-slate-900 transition-colors duration-150 group-hover:text-[color:var(--brand)] hover:underline underline-offset-2"
                     >
                         {project.course_name}
                     </Link>
-                    <div className="mt-0.5 flex flex-wrap items-center gap-1.5 truncate text-sm text-gray-500">
+                    <div className="mt-0.5 flex flex-wrap items-center gap-1.5 truncate text-[13px] text-slate-500">
                         {category !== 'Course Video' && (
                             <span
                                 className={`inline-flex items-center rounded border px-1.5 py-0.25 text-[11px] font-semibold ${categoryCfg.badgeClass}`}
@@ -150,7 +144,15 @@ export const columns: ColumnDef<Project>[] = [
             }
 
             return (
-                <div className="flex items-center gap-2">
+                <button
+                    type="button"
+                    onClick={e => {
+                        e.stopPropagation()
+                        row.toggleExpanded()
+                    }}
+                    title={row.getIsExpanded() ? "Hide video list" : "Click to preview videos"}
+                    className="-mx-1.5 flex cursor-pointer items-center gap-2 rounded-md px-1.5 py-1 transition-colors duration-150 hover:bg-slate-200/60"
+                >
                     <div
                         className="h-1.5 w-24 shrink-0 overflow-hidden rounded-full"
                         style={{ background: INK.track }}
@@ -164,10 +166,10 @@ export const columns: ColumnDef<Project>[] = [
                             }}
                         />
                     </div>
-                    <span className="whitespace-nowrap text-xs font-medium tabular-nums text-gray-600">
+                    <span className="whitespace-nowrap text-xs font-medium tabular-nums text-slate-600">
                         {doneCount}/{totalCount}
                     </span>
-                </div>
+                </button>
             )
         },
     },
@@ -256,31 +258,39 @@ export const columns: ColumnDef<Project>[] = [
         },
     },
     {
-        id: "actions",
+        id: "expander",
+        header: () => <span className="sr-only">Expand videos</span>,
         cell: ({ row }) => {
-            const project = row.original
-
-            if (!project.id) {
-                console.error("Project ID missing in actions column:", project);
-                return <span className="text-xs text-red-500">Error</span>;
+            const videoCount = row.original.videos?.length ?? 0
+            if (videoCount === 0) {
+                return <span className="inline-block h-8 w-8" aria-hidden />
             }
-
+            const expanded = row.getIsExpanded()
             return (
-                <DropdownMenu>
-                    <DropdownMenuTrigger asChild>
-                        <Button variant="ghost" className="h-8 w-8 p-0 text-gray-400 hover:text-gray-900">
-                            <span className="sr-only">Open menu</span>
-                            <MoreHorizontal className="h-4 w-4" />
-                        </Button>
-                    </DropdownMenuTrigger>
-                    <DropdownMenuContent align="end">
-                        <DropdownMenuItem asChild>
-                            <Link href={`/projects/${project.id}`}>
-                                Open project
-                            </Link>
-                        </DropdownMenuItem>
-                    </DropdownMenuContent>
-                </DropdownMenu>
+                <button
+                    type="button"
+                    onClick={e => {
+                        e.stopPropagation()
+                        row.toggleExpanded()
+                    }}
+                    aria-expanded={expanded}
+                    aria-label={expanded ? "Collapse video list" : `Preview ${videoCount} videos`}
+                    title={expanded ? "Hide videos" : `Show ${videoCount} ${videoCount === 1 ? "video" : "videos"}`}
+                    className={cn(
+                        "inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-lg border shadow-2xs transition-colors duration-150",
+                        expanded
+                            ? "border-[var(--brand-border)] bg-[var(--brand-soft)] text-[color:var(--brand-ink)] hover:bg-[var(--brand-muted)]"
+                            : "border-slate-200/90 bg-white text-slate-600 hover:border-slate-300 hover:bg-slate-100 hover:text-slate-900",
+                    )}
+                >
+                    <ChevronDown
+                        className={cn(
+                            "h-4 w-4 transition-transform duration-150",
+                            expanded && "rotate-180",
+                        )}
+                        strokeWidth={2.2}
+                    />
+                </button>
             )
         },
     },
