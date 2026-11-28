@@ -23,8 +23,8 @@ const plusJakartaSans = Plus_Jakarta_Sans({
 });
 
 export const metadata: Metadata = {
-  title: "DCS Project Tracker",
-  description: "A tool to manage video production projects.",
+  title: "DCS Project Management",
+  description: "Project management workspace for UPH DCS production.",
 };
 
 export default function RootLayout({

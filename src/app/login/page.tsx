@@ -49,7 +49,7 @@ function BrandLogo() {
       </span>
       <div className="text-left leading-tight">
         <span className="font-display block text-[18px] font-bold tracking-[-0.025em] text-slate-900">
-          DCS Tracker
+          DCS Project Management
         </span>
         <span className="block text-[11.5px] font-medium text-slate-500">
           UPH Production Workspace
@@ -359,7 +359,7 @@ function LoginForm() {
                     Set a new password
                   </h1>
                   <p className="text-[13.5px] text-slate-500">
-                    Choose a new password for your DCS Tracker account.
+                    Choose a new password for your DCS Project Management account.
                   </p>
                 </div>
               )}

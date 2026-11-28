@@ -1,4 +1,4 @@
-# DCS Project Tracker — Rules & Design Contract
+# DCS Project Management — Rules & Design Contract
 
 This document is the **contract**: the rules that must not be broken, the schema as it actually
 is, and the conventions the app depends on. Its numbered sections are cited directly from code

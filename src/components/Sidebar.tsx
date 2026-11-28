@@ -190,15 +190,15 @@ export function Sidebar({ mobile = false }: { mobile?: boolean }) {
             <Link
               href={isPersonalHomeRole ? "/my-projects" : "/"}
               className="flex min-w-0 items-center gap-2.5 rounded-lg focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-400/60"
-              title="DCS Project Tracker"
+              title="DCS Project Management"
             >
               <BrandMark />
               <div className="min-w-0 leading-tight">
-                <span className="font-display block truncate text-[16px] font-bold tracking-[-0.02em] text-white">
-                  DCS Tracker
+                <span className="font-display block truncate text-[15.5px] font-bold tracking-[-0.02em] text-white">
+                  DCS
                 </span>
                 <span className="block truncate text-[11px] font-medium text-slate-400">
-                  UPH Production
+                  Project Management
                 </span>
               </div>
             </Link>

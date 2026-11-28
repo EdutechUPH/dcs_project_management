@@ -106,7 +106,7 @@ export default function PendingApprovalPage() {
 
         <p className="mt-2 text-[13.5px] leading-relaxed text-slate-600">
           {approved
-            ? "Taking you into DCS Tracker now…"
+            ? "Taking you into DCS Project Management now…"
             : "Your account is ready, and an administrator just needs to approve it and assign your team role."}
         </p>
 

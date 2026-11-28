@@ -25,7 +25,7 @@ export default function AccountDisabledPage() {
           Account deactivated
         </h1>
         <p className="mt-2 text-[13.5px] leading-relaxed text-slate-600">
-          Your DCS Project Tracker account has been deactivated by an administrator. If you think
+          Your DCS Project Management account has been deactivated by an administrator. If you think
           this is a mistake, please contact the CTL team admin.
         </p>
         <div className="mt-6 border-t border-slate-100 pt-5">

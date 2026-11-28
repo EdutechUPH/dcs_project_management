@@ -13,7 +13,7 @@ Read this first if you are new. Read `AI_README.md` before changing anything tha
 
 ## 1. What this app is
 
-The **DCS Project Tracker** is an internal tool for UPH's Centre for Teaching & Learning. Lecturers request video production for their courses; a small team designs, films, edits and delivers those videos; the lecturer reviews and approves them and fills in a satisfaction form at the end.
+The **DCS Project Management** app is an internal tool for UPH's Centre for Teaching & Learning. Lecturers request video production for their courses; a small team designs, films, edits and delivers those videos; the lecturer reviews and approves them and fills in a satisfaction form at the end.
 
 The app tracks that pipeline and reports on it. It is production-active with a real team using it daily, so *"preserve current functionality"* is a genuine constraint, not boilerplate.
 

@@ -105,5 +105,5 @@ export function pageTitle(pathname: string): string {
     .filter(href => pathname === href || pathname.startsWith(`${href}/`))
     .sort((a, b) => b.length - a.length)[0];
 
-  return match ? candidates[match] : 'DCS Tracker';
+  return match ? candidates[match] : 'DCS Project Management';
 }
