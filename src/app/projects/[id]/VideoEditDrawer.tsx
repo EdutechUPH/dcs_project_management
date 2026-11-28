@@ -488,7 +488,7 @@ function DrawerFormBody({
               </div>
 
               <div>
-                <FieldLabel>Main Editor</FieldLabel>
+                <FieldLabel>Video Editor</FieldLabel>
                 <SearchableSelect
                   size="sm"
                   name="main_editor_id"

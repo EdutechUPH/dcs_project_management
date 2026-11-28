@@ -49,10 +49,7 @@ export default function OnTimeDeliveryTable({ data, deadlineChanges }: Props) {
     // rendering a table of zeroes that reads like a punctuality failure.
     if (totals.measured === 0) {
         return (
-            <ChartCard
-                title="On-time delivery"
-                description="Delivery punctuality per main editor, measured from hand-off to the lecturer."
-            >
+            <ChartCard title="On-time delivery">
                 <EmptyState
                     icon={<CalendarClock className="h-8 w-8" />}
                     title="Punctuality tracking has just started"
@@ -84,7 +81,6 @@ export default function OnTimeDeliveryTable({ data, deadlineChanges }: Props) {
     return (
         <ChartCard
             title="On-time delivery"
-            description="Per-video punctuality, credited to the video's main editor."
             titleNote="A video is on time if it reached the lecturer on or before its deadline — the video's own due date where one is set, otherwise the project's. Delivery means the first hand-off; later revision rounds do not reset it."
             aside={
                 teamRate !== null ? (

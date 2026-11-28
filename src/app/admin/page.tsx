@@ -167,9 +167,6 @@ export default async function AdminPage() {
       <div className="flex flex-wrap items-end justify-between gap-4 border-b border-slate-200/90 pb-5">
         <div>
           <h1 className={TYPE.pageTitle}>Admin Settings</h1>
-          <p className={cn('mt-1.5', TYPE.pageSubtitle)}>
-            Manage academic structure, directories, design options, and team access.
-          </p>
         </div>
         {activeYear && (
           <Link

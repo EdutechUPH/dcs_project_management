@@ -42,9 +42,6 @@ export default async function DesignTypesPage() {
           Back to Admin
         </Link>
         <h1 className={`mt-2 ${TYPE.pageTitle}`}>Graphic Design Types</h1>
-        <p className={`mt-1 ${TYPE.pageSubtitle}`}>
-          Manage the subcategories shown on the Graphic Design card (Poster, Flyer, Newsletter, etc.).
-        </p>
       </div>
 
       {migrationMissing ? (

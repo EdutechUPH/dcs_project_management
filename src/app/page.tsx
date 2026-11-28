@@ -482,12 +482,11 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
         title="Projects"
         meta={
           scopingToYear && yearScope.active ? (
-            <span className="rounded-full border border-slate-200 bg-slate-50 px-2.5 py-0.5 text-[12px] font-medium text-slate-600">
-              {yearScope.active.name}
+            <span className="inline-flex h-[30px] items-center rounded-full border border-slate-200 bg-slate-50 px-3 text-[13px] font-medium text-slate-600 sm:h-8">
+              Active year: {yearScope.active.name}
             </span>
           ) : undefined
         }
-        description="Track course video production, deadlines, and team assignments across faculties."
         actions={
           <Link
             href="/projects/new"

@@ -59,9 +59,6 @@ export default async function FacultiesPage() {
           Back to Admin
         </Link>
         <h1 className={`mt-2 ${TYPE.pageTitle}`}>Faculties &amp; Programs</h1>
-        <p className={`mt-1 ${TYPE.pageSubtitle}`}>
-          Manage UPH academic faculties and their study programs (Prodi) together in one hierarchy.
-        </p>
       </div>
 
       <FacultyManager faculties={tree} />

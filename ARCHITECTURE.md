@@ -169,7 +169,7 @@ src/
 │   │   └── data-table/       the shared project table (DataTable + columns + ExpandedRow)
 │   ├── admin/                master data + user approval (rebuilt on shared form primitives)
 │   ├── feedback/[slug]/      PUBLIC — the lecturer's survey, service-role client
-│   ├── quality/              the team's quality standard, static
+│   ├── quality/              Quality & Peer Review: SOP guidelines + semesterly blind peer-review workflow
 │   ├── login/, onboarding/, pending-approval/, account-disabled/, auth/callback/
 │   └── api/analytics/export/ the one API route (CSV download)
 │
@@ -207,6 +207,7 @@ Everything below exists because it was previously written two or more times and 
 | `components/ui/searchable-select.tsx` | Reusable searchable combobox for long lists (Faculties, Prodi, Units, Main Editor, Merge target) | Plain OS `<select>` menus break visual polish and make 15–60 item lists slow to scan. |
 | `components/projects/FormPrimitives.tsx` | Shared form cards, inputs, labels, type scale (`TYPE`), and `--brand` button classes | Font scale and card/input contrast drift between `/projects/new`, `/projects/[id]`, and `/admin`. |
 | `components/insight/StatusBadge.tsx` | The one status→colour map | `Video Editing` renders blue in one table and purple in another. This happened; the map used to exist in four places. |
+| `lib/peer-review.ts` | Rubric criteria, participant classifier, randomized assignment engine, and score aggregation (`summarizePeerReviewsForEditor`, `filterPeerReviewResultsForReport`) | Peer review averages or scope filters drift between `/quality` and `/reports`. |
 
 **`deadlineFor(video, project)` deserves a special mention.** The rule is *a video's own `due_date`, else the project's*. Never re-inline the `?? project.due_date` fallback — the moment two places implement it, the on-time table and the deadline-risk card disagree and there is no way to tell which is right.
 

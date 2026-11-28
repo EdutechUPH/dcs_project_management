@@ -8,7 +8,7 @@
 // is the mistake.
 'use client';
 
-import { SERIES, INK } from '@/components/insight/tokens';
+import { SERIES, INK, STATUS } from '@/components/insight/tokens';
 import type { MetricProject } from '@/lib/reports/metrics';
 
 // ---------------------------------------------------------------------------
@@ -414,5 +414,72 @@ export function RatingRow({
                 </span>
             </div>
         </li>
+    );
+}
+
+/**
+ * Prominent print-safe KPI card with a bold percentage, proportion bar, and breakdown.
+ * Used for On-time delivery and First-pass approval across both Team and Individual reports.
+ */
+export function MetricRateCard({
+    title,
+    rate,
+    primaryFill,
+    breakdown,
+    emptyText,
+}: {
+    title: string;
+    /** Percentage 0–100, or null when unmeasurable. */
+    rate: number | null;
+    /** Primary (good) share 0–100 for the bar. Defaults to `rate`. */
+    primaryFill?: number;
+    /** Structured summary under the bar (e.g. "14 on time · 10 late · 10 not tracked"). */
+    breakdown: React.ReactNode;
+    /** Shown when `rate` is null. */
+    emptyText?: string;
+}) {
+    const toneColor =
+        rate == null
+            ? INK.muted
+            : rate >= 85
+                ? STATUS.good
+                : rate >= 65
+                    ? STATUS.warning
+                    : STATUS.critical;
+
+    const fill = Math.max(0, Math.min(100, primaryFill ?? rate ?? 0));
+
+    return (
+        <div className="report-block rounded border border-gray-300/90 bg-gray-50/40 px-4 py-3">
+            <div className="flex items-baseline justify-between gap-3">
+                <SectionTitle>{title}</SectionTitle>
+                <span
+                    className="text-[17pt] font-bold leading-none tracking-tight tabular-nums"
+                    style={{ color: rate != null ? toneColor : INK.muted }}
+                >
+                    {rate != null ? `${rate.toFixed(0)}%` : '—'}
+                </span>
+            </div>
+
+            {rate != null ? (
+                <>
+                    <div className="mt-2.5 h-2.5 w-full overflow-hidden rounded-full bg-gray-200/80">
+                        {fill > 0 && (
+                            <div
+                                className="h-full rounded-full"
+                                style={{ width: `${fill}%`, background: toneColor }}
+                            />
+                        )}
+                    </div>
+                    <p className="mt-2 text-[8pt] leading-snug text-gray-600 tabular-nums">
+                        {breakdown}
+                    </p>
+                </>
+            ) : (
+                <p className="mt-2 text-[8pt] leading-snug text-gray-500">
+                    {emptyText ?? 'Not measurable for this period.'}
+                </p>
+            )}
+        </div>
     );
 }

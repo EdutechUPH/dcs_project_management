@@ -29,7 +29,7 @@ export default function EditorLeaderboard({ data }: LeaderboardProps) {
 
     if (sorted.length === 0) {
         return (
-            <ChartCard title="Editor scorecard" description="Per-video credit, from videos.main_editor_id.">
+            <ChartCard title="Editor scorecard">
                 <EmptyState icon={<UserRound className="h-8 w-8" />} title="No editor has been credited yet">
                     Videos are credited once a main editor is set on them.
                 </EmptyState>
@@ -40,7 +40,6 @@ export default function EditorLeaderboard({ data }: LeaderboardProps) {
     return (
         <ChartCard
             title="Editor scorecard"
-            description="Videos and finished runtime credited to each editor."
             // Column definitions moved into titleNote rather than repeated under a table
             // whose headers already name them.
             titleNote="Credit follows the main editor set on each individual video, not the project assignment — so a per-video override moves the credit with it. Share is the editor’s portion of all completed runtime in scope; In production counts videos not yet completed, in projects that are neither Pending nor Cancelled."

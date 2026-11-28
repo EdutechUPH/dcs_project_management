@@ -72,7 +72,7 @@ export default function StackedWorkloadChart({ data, title }: ChartProps) {
 
     if (rows.length === 0) {
         return (
-            <ChartCard title={title} description="Finished minutes credited to each video's main editor.">
+            <ChartCard title={title}>
                 <EmptyState icon={<Users className="h-8 w-8" />} title="No completed videos yet">
                     Minutes appear here once editors finish their first videos.
                 </EmptyState>
@@ -115,11 +115,6 @@ export default function StackedWorkloadChart({ data, title }: ChartProps) {
     return (
         <ChartCard
             title={title}
-            description={
-                showInReviewSegment
-                    ? "Approved runtime (standard vs AI) plus delivered videos waiting for lecturer review, credited to each video's main editor."
-                    : "Approved runtime credited to each video's main editor."
-            }
             titleNote="Translation-only work is excluded because it creates no new runtime. Standard video editing (blue), AI video editing (violet), and videos waiting in lecturer review (light blue) are separated by colour."
             footnote={footnote}
             aside={

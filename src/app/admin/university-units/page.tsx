@@ -47,9 +47,6 @@ export default async function UniversityUnitsPage() {
           Back to Admin
         </Link>
         <h1 className={`mt-2 ${TYPE.pageTitle}`}>University Units</h1>
-        <p className={`mt-1 ${TYPE.pageSubtitle}`}>
-          Manage non-faculty UPH departments and offices (CTL, Library, Registrar, Chapel, etc.).
-        </p>
       </div>
 
       {migrationMissing ? (

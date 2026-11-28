@@ -454,7 +454,7 @@ Two printed documents built from the same data, supporting two explicit scopes (
 
 The browser's own print dialog turns them into PDFs — no headless Chrome, which would need `@sparticuz/chromium` on Vercel and would rasterise text that is worth keeping selectable.
 
-On-Time Delivery punctuality is measured on **all handed-over videos** (`delivered_at != null || status IN ('Review', 'Done')`) identically across `/analytics`, `MemberReport`, and `TeamReport`. `MemberReport` also displays a companion **`+N delivered, awaiting lecturer approval`** callout alongside pure `Completed (Approved)` output, and renders **Non-video deliverables** (`deliverableCredit()`) in their own separate section — never summed with video runtime minutes.
+On-Time Delivery punctuality is measured on **all handed-over videos** (`delivered_at != null || status IN ('Review', 'Done')`) identically across `/analytics`, `MemberReport`, and `TeamReport`. Both `TeamReport` and `MemberReport` display companion **`+N delivered, awaiting lecturer approval`** callouts alongside pure `Completed (Approved)` output, **First-Pass Approval & revision counts** (`summariseRevisions()`, anchoring first-pass rate to external Lecturer/Requester revisions while surfacing internal ID QC rounds separately), **Studio vs AI video splits**, **Non-video deliverables** (`deliverableCredit()` / `teamDeliverableSummary()`) in their own separate section — never summed with video runtime minutes — and optional **Peer quality review** blocks from closed peer-review cycles (`§18`). `ReportControls` provides a 2-row toolbar with quick period presets (`Last 30d`, `Last 90d`, Academic Years) and a **`Sections`** popover (`?hide=peer,comments,completeness`) so users can toggle optional sections before printing without removing anything by default.
 
 Qualitative lecturer feedback (`improvement_aspects`, `overall_experience_comments`, `needs_improvement`) is normalised via `collectFeedbackComments()` in `src/lib/reports/metrics.ts` and surfaced in **Analytics → Quality & Feedback** (`FeedbackCommentsList`) and as **Sheet 4: Lecturer comments** on `TeamReport` whenever written notes or improvement flags exist.
 
@@ -530,3 +530,21 @@ one map per sheet, biggest first, never cycling the palette.
 3. **`videos` stays strictly for actual video files.** Non-video projects (e.g. Graphic Design, live-stream-only Podcasts, photo-only Event Documentation, Workshops without recording) may have zero `videos` rows. Never create fake video rows for non-video deliverables — doing so corrupts video counts, runtime minutes, and punctuality.
 4. **Legacy compatibility.** `deriveLegacyProjectType()` keeps `projects.project_type` synced on create/edit, and `isTranslationOnlyProject()` excludes translation-only work from new-runtime production charts.
 5. **Single brand accent token.** `/projects/new` and `/projects/[id]` share `--brand` in `src/app/globals.css` via explicit `var(--brand*)` arbitrary Tailwind classes (not bare `@theme` `bg-brand` utilities, which collide with `tailwind-merge` in Tailwind v4 dev builds).
+
+---
+
+## 18. Semesterly Blind Peer Review (added November 2026)
+
+`db_schema_peer_review.sql` adds a semesterly randomized blind peer-review workflow under `/quality` (and integrates closed-cycle results into Individual Reports on `/reports`):
+
+| Object | Purpose |
+|---|---|
+| `peer_review_cycles` | One row per semester evaluation cycle (`name`, optional `term_id`, `period_start`, `period_end`, optional `due_date`, `status` `'Draft' | 'Open' | 'Closed'`, `non_editor_quota` `1..2`, `closed_at`). |
+| `peer_review_assignments` | Individual randomized review rows (`cycle_id`, `evaluator_id`, `editor_id`, `video_id`, `evaluator_group`, `selection_tier`, `status`, 5 scores `1..5`: `score_lighting`, `score_framing`, `score_typography_layout`, `score_sound`, `score_additional_values`, optional `notes`, `submitted_at`). Enforces `evaluator_id <> editor_id` and `UNIQUE (cycle_id, evaluator_id, video_id)`. |
+| `get_peer_review_results(p_cycle_id, p_include_open)` | `SECURITY DEFINER` RPC that **strips `evaluator_id` and `evaluator_group` at the database boundary**. Non-admins receive ONLY their own (`editor_id = auth.uid()`) submitted rows from `Closed` cycles; Admins receive all editors' submitted rows. |
+
+### Rules to preserve
+1. **Strict Postgres blindness.** RLS on `peer_review_assignments` allows non-admins to `SELECT`/`UPDATE` ONLY rows where `evaluator_id = auth.uid()`. Never add an `editor_id = auth.uid()` SELECT policy directly on `peer_review_assignments`, or `evaluator_id` could leak to reviewees. Always read editor results through `get_peer_review_results()`.
+2. **Never use `createServiceClient()`.** All `/quality` and `/reports` reads/writes use `createClient()` (`§10` stays confined strictly to `src/app/feedback/[slug]/actions.ts`).
+3. **Randomization rules (`src/lib/peer-review.ts`).** Every selected editor reviews 1 distinct video from every other selected editor; participating non-editors (opt-in IDs, Sound Engineer, Graphic Designer, optional Admins) receive 1–2 videos from distinct editors balanced across the roster. Selection prefers projects the reviewer was NOT assigned on (ID fresh eyes), completion dates in `[period_start, period_end]` (`completed_at ?? approved_at ?? delivered_at`), lecturer-approved (`Done`), 1–10 min duration, and deprioritizes AI/Translation videos while allowing 1–2 spot-checks.
+4. **Individual Report integration (`MemberReport.tsx`).** Closed cycles matching the active report scope (Activity Period date overlap or selected `term_id`s) render as a printable **Peer quality review** block inside each editor's sheet (5-criterion bars + sampled videos + anonymized notes, zero reviewer identities). Because `get_peer_review_results()` enforces visibility in Postgres, Admins see every editor's block while non-admins see only their own.

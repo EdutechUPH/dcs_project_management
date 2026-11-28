@@ -48,10 +48,6 @@ export default async function AdminUsersPage() {
           Back to Admin
         </Link>
         <h1 className={`mt-2 ${TYPE.pageTitle}`}>Manage Users</h1>
-        <p className={`mt-1 ${TYPE.pageSubtitle}`}>
-          Approve new signups, manage roles, configure sole-specialist auto-tagging, or deactivate
-          departed staff without affecting past KPIs.
-        </p>
       </div>
 
       <UsersDirectory

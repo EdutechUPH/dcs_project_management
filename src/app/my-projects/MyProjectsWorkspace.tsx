@@ -291,8 +291,8 @@ export default function MyProjectsWorkspace({
                 )}
               >
                 {viewingOther
-                  ? 'Showing the exact project queue, revisions, and deadlines this team member sees.'
-                  : 'Preview any team member’s personal queue, revisions, and upcoming deadlines.'}
+                  ? 'Viewing this team member’s assigned projects.'
+                  : 'Switch to view any team member’s projects.'}
               </p>
             </div>
           </div>

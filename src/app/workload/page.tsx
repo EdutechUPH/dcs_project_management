@@ -225,13 +225,20 @@ export default async function WorkloadPage({
         roles.push('Deliverable Owner');
       }
 
-      const remainingVideos = videos.filter(v => v.status !== 'Done');
-      const doneVideos = videos.length - remainingVideos.length;
+      // When this member has per-video assignments on this project, scope the card's
+      // video list, progress bar, and revision/review counts strictly to THEIR videos
+      // (matching `projectDeadlineState(..., { forMemberId })`). Project-wide roles
+      // with no per-video `main_editor_id` rows fall back to all videos in the project.
+      const isDirectEditor = myEditedAllVideos.length > 0;
+      const scopedVideos = isDirectEditor ? myEditedAllVideos : videos;
+
+      const remainingVideos = scopedVideos.filter(v => v.status !== 'Done');
+      const doneVideos = scopedVideos.length - remainingVideos.length;
       const teamOwedVideos = remainingVideos.filter(v => v.status !== 'Review');
-      const revisionCount = videos.filter(
+      const revisionCount = scopedVideos.filter(
         v => v.status === 'Video Editing' && Boolean(v.revision_notes),
       ).length;
-      const reviewCount = videos.filter(v => v.status === 'Review').length;
+      const reviewCount = scopedVideos.filter(v => v.status === 'Review').length;
 
       // Single shared deadline evaluation scoped to THIS member's own videos when applicable
       const dlState = projectDeadlineState(proj, { forMemberId: profile.id });
@@ -241,7 +248,6 @@ export default async function WorkloadPage({
       // Separate direct editing load (`main_editor_id` team-owed, excluding Review) from project-role load (§8 / §16).
       // For Sound Engineers only on this project, count only videos whose audio is not yet done (`audio_done !== true`).
       const myTeamOwedVideos = myEditedActiveVideos.filter(v => v.status !== 'Review');
-      const isDirectEditor = myEditedAllVideos.length > 0;
       const isSoundEngineerOnlyOnProject =
         !isDirectEditor && roles.length > 0 && roles.every(r => r === 'Sound Engineer');
       const audioPendingVideos = teamOwedVideos.filter(
@@ -278,14 +284,14 @@ export default async function WorkloadPage({
         daysLeft: dlState.daysLeft,
         overdueItemCount: dlState.overdueItemCount,
         outOfYearTerm: usingDefaultScope ? outOfYearTerm(proj, yearScope) : null,
-        totalVideos: videos.length,
+        totalVideos: scopedVideos.length,
         doneVideos,
         remainingVideos: remainingVideos.length,
         myEditedRemaining: myTeamOwedVideos.length,
         myEditedTotal: myEditedAllVideos.length,
         revisionCount,
         reviewCount,
-        videos: videos.map(v => ({
+        videos: scopedVideos.map(v => ({
           id: v.id,
           title: v.title,
           status: v.status,
@@ -318,13 +324,14 @@ export default async function WorkloadPage({
       p => p.deadlineKind !== 'all_items_done' && p.deadlineKind !== 'waiting_lecturer',
     );
     const totalRemainingVideos = memberProjects.reduce((s, p) => s + p.remainingVideos, 0);
-    const loadScore =
-      editorRemainingVideos * 1.5 +
-      activeWorkProjects.length * 3 +
-      (supportRemainingVideos > 0 ? Math.min(supportRemainingVideos, 20) * 0.4 : 0);
-
     const isVideoEditor =
       profile.role === 'Digital Content Specialist' && !profile.default_project_role;
+
+    const primaryRemaining = isVideoEditor
+      ? editorRemainingVideos
+      : supportRemainingVideos;
+    // Sort strictly by the primary `Videos left` figure shown on the card, then active projects
+    const loadScore = primaryRemaining * 100 + activeWorkProjects.length;
 
     const loadTier: WorkloadMember['loadTier'] =
       activeWorkProjects.length === 0
@@ -404,7 +411,6 @@ export default async function WorkloadPage({
     <div className="min-h-full bg-[#f6f8fb]">
       <PageHeader
         title="Team Workload"
-        description="Live capacity across active staff: who has room for new work, and where active videos or deadlines are stacked."
         actions={
           yearScope.years.length > 0 ? (
             <nav

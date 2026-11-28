@@ -232,9 +232,9 @@ export default function VideoEditForm({
             </p>
           </div>
 
-          {/* Main Editor */}
+          {/* Video Editor */}
           <div className="md:col-span-2">
-            <FieldLabel>Main Editor</FieldLabel>
+            <FieldLabel>Video Editor</FieldLabel>
             <SearchableSelect
               name="main_editor_id"
               value={editorId}

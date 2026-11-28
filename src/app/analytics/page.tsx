@@ -1082,16 +1082,13 @@ export default async function AnalyticsPage(props: {
         <TabsContent value="overview" className="space-y-6">
           <KeyMetrics data={keyMetricsData} />
 
-          <SectionHeading
-            title="Flow"
-            description="What the team is holding right now, and what is closest to its deadline."
-          />
+          <SectionHeading title="Flow" />
           <div className="grid grid-cols-1 gap-6 xl:grid-cols-2">
             <PipelineFunnel data={pipelineData} parked={parkedVideos} />
             <DeadlineRisk buckets={riskBuckets} atRisk={atRiskProjects} />
           </div>
 
-          <SectionHeading title="Throughput" description="Output over time, and where it lands." />
+          <SectionHeading title="Throughput" />
           {trendData.length > 0 ? (
             <VideoCompletionTrend
               data={trendData}
@@ -1109,7 +1106,6 @@ export default async function AnalyticsPage(props: {
             <ChartCard
               title="Projects by category"
               titleNote="Counts every project in scope — including Graphic Design, Workshops, Events, and Live Streams that may have zero edited video files. Editor filter does not narrow this card."
-              description="All team engagements across course production, chapel videos, studio, events, and design."
               footnote={`${scopedProjects.length} ${scopedProjects.length === 1 ? "project" : "projects"} across ${categoryBreakdown.length} ${categoryBreakdown.length === 1 ? "category" : "categories"}`}
             >
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
@@ -1182,25 +1178,19 @@ export default async function AnalyticsPage(props: {
             />
           </div>
 
-          <SectionHeading
-            title="Workload"
-            description="Editor credit follows the main editor set on each video, never the project assignment."
-          />
+          <SectionHeading title="Workload" />
           <StackedWorkloadChart data={stackedChartData} title="Runtime produced per editor" />
           <div className="grid grid-cols-1 gap-6 xl:grid-cols-2">
             <EditorLeaderboard data={leaderboardData} />
             {soundEngineerData.length > 0 && <SoundEngineerTable data={soundEngineerData} />}
           </div>
 
-          <SectionHeading title="Punctuality" description="Measured from hand-off to the lecturer." />
+          <SectionHeading title="Punctuality" />
           <OnTimeDeliveryTable data={onTimeData} deadlineChanges={deadlineChanges} />
         </TabsContent>
 
         <TabsContent value="feedback" className="space-y-6">
-          <SectionHeading
-            title="Rework"
-            description="How often finished work comes back, and how hard it comes back."
-          />
+          <SectionHeading title="Rework" />
           <RevisionStats
             totalRevisionRequests={totalRevisionRequests}
             videosWithRevision={videosWithRevision}
@@ -1209,10 +1199,7 @@ export default async function AnalyticsPage(props: {
             internalRevisionRequests={internalRevisionRequests}
           />
 
-          <SectionHeading
-            title="Lecturer feedback"
-            description="From the form the lecturer fills in once a project is finished."
-          />
+          <SectionHeading title="Lecturer feedback" />
           <div className="grid grid-cols-1 gap-6 xl:grid-cols-2">
             <FeedbackCategoryChart
               data={feedbackCategoryData}

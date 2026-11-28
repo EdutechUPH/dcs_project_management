@@ -33,7 +33,6 @@ export default function SatisfactionTrend({ data, title }: ChartProps) {
     return (
         <ChartCard
             title={title}
-            description="Overall average rating across all 5 categories, per week submitted."
             titleNote="Plotted by the date each lecturer submitted the feedback form, averaging all five rated categories so it matches the headline Avg. satisfaction tile."
             // Mean and drift are the shape of the line. What the line cannot say is that
             // its gaps are absences rather than zeroes.

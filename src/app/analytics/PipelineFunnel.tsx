@@ -32,7 +32,7 @@ export default function PipelineFunnel({ data, parked }: Props) {
 
     if (total === 0) {
         return (
-            <ChartCard title="Production pipeline" description="Where every video in scope currently sits.">
+            <ChartCard title="Production pipeline">
                 <EmptyState icon={<Workflow className="h-8 w-8" />} title="No videos in scope">
                     Widen the filters to see the pipeline.
                 </EmptyState>
@@ -51,7 +51,6 @@ export default function PipelineFunnel({ data, parked }: Props) {
     return (
         <ChartCard
             title="Production pipeline"
-            description="Where every video in scope currently sits, in workflow order."
             aside={
                 <div className="text-right">
                     <p className="text-2xl font-semibold leading-none tracking-tight text-gray-900">

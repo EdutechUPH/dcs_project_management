@@ -50,7 +50,7 @@ export default function PortfolioBreakdown({ data, groupLabel }: Props) {
 
     if (rows.length === 0) {
         return (
-            <ChartCard title={`Delivery by ${groupLabel}`} description="Completed versus in-production videos.">
+            <ChartCard title={`Delivery by ${groupLabel}`}>
                 <EmptyState icon={<BarChart3 className="h-8 w-8" />} title="No videos in scope">
                     Widen the filters to see the breakdown.
                 </EmptyState>
@@ -61,7 +61,6 @@ export default function PortfolioBreakdown({ data, groupLabel }: Props) {
     return (
         <ChartCard
             title={`Delivery by ${groupLabel}`}
-            description="Every video in scope, split by completed or still in production."
             titleNote="Sorted by total volume, so the largest groups lead regardless of how complete they are."
             aside={
                 <Legend

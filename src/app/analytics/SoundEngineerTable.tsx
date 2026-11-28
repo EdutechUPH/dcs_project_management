@@ -25,9 +25,7 @@ export default function SoundEngineerTable({ data }: Props) {
     return (
         <ChartCard
             title="Sound engineer coverage"
-            description="Completed videos and runtime credited to each sound engineer."
-            titleNote="Sound engineers have no per-video assignment, so they are credited for every completed video in the projects they are assigned to."
-            footnote="Because credit is project-wide, these minutes overlap with the editor scorecard rather than adding to it — the same video is counted for both roles."
+            titleNote="Project-wide credit for every completed video in assigned projects (overlaps editor minutes rather than adding to them)."
             className="h-full"
         >
             <Table>

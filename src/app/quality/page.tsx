@@ -1,472 +1,238 @@
-"use client"
+// src/app/quality/page.tsx
+//
+// Quality & Peer Review workspace.
+// Server Component that respects Supabase RLS strictly (never uses service role):
+//   - Evaluators receive ONLY their own blind tasks (without `editor_id`).
+//   - Editors receive their own anonymized closed-cycle scores via the SECURITY DEFINER
+//     `get_peer_review_results()` RPC (which strips `evaluator_id` in Postgres).
+//   - Admins additionally receive cycle management, progress tracking, and full team results.
 
-import React, { useState } from "react"
-import { PageHeader } from "@/components/PageHeader"
-import { 
-    ClipboardCheck, 
-    Video, 
-    Sliders, 
-    FileText, 
-    Users, 
-    Info,
-    ChevronDown,
-    ChevronUp
-} from "lucide-react"
+import { redirect } from 'next/navigation';
+import { createClient } from '@/lib/supabase/server';
+import { academicYearDateBounds, getYearScope } from '@/lib/academic-year';
+import type {
+  AdminPeerReviewAssignment,
+  AnonymizedPeerReviewResult,
+  BlindPeerReviewTask,
+  PeerReviewCycle,
+  PeerReviewProfileOption,
+} from '@/lib/peer-review';
+import { QualityWorkspace } from './QualityWorkspace';
 
-// Types for guidelines structure
-interface GuidelineItem {
-    id: string;
-    num: number;
-    text: string;
-    subItems?: string[];
-    detail?: string;
+export const revalidate = 0;
+
+interface RawVideoRelation {
+  id: number;
+  title: string | null;
+  video_link: string | null;
+  duration_minutes: number | null;
+  duration_seconds: number | null;
+  projects: { course_name: string | null } | { course_name: string | null }[] | null;
 }
 
-export default function QualityStandardPage() {
-    // Guidelines data grouped by section
-    const preProductionItems: GuidelineItem[] = [
-        {
-            id: "pre-1",
-            num: 1,
-            text: "Penjadwalan idealnya H-7, bertanya ke ID jika belum konfirmasi",
-            detail: "Pastikan timeline terjadwal dengan baik untuk menghindari bentrok jadwal studio atau ketersediaan kru."
-        },
-        {
-            id: "pre-2",
-            num: 2,
-            text: "Persiapkan jika ada permintaan khusus dari dosen",
-            detail: "Koordinasikan kebutuhan teknis khusus (misalnya alat peraga, setup tangkapan layar tambahan) sebelum proses rekaman dimulai."
-        },
-        {
-            id: "pre-3",
-            num: 3,
-            text: "Minta script, PPT, referensi aset (misalnya gambar medis untuk FK) dosen ke tim ID. Kalau bisa sudah masuk di sharepoint",
-            detail: "Aset pendukung sebaiknya sudah diunggah di SharePoint agar siap digunakan dan diintegrasikan saat taping."
-        }
-    ];
-
-    const tapingCameraItems: GuidelineItem[] = [
-        {
-            id: "cam-1",
-            num: 1,
-            text: "Persiapan minimal 30 menit sebelum taping. Wajib mempersiapkan: battery charged, kamera + memory (ssd (priority)/sd card), audio, lighting, prompter dan/atau ppt, posisi pembicara (blocking).",
-            detail: "Lakukan checklist fisik ini setiap sebelum rekaman untuk menghindari kendala teknis di tengah jalan."
-        },
-        {
-            id: "cam-2",
-            num: 2,
-            text: "Pakai dua kamera (Lumix S5Xii)",
-            detail: "Setup multi-camera memberikan opsi sudut pengambilan gambar (angle) yang lebih dinamis saat editing."
-        },
-        {
-            id: "cam-3",
-            num: 3,
-            text: "Resolusi (minimal Full HD)",
-            detail: "Standar ketajaman video pembelajaran UPH untuk kenyamanan belajar mahasiswa."
-        },
-        {
-            id: "cam-4",
-            num: 4,
-            text: "Shutter Speed minimal 24 fps",
-            detail: "Gunakan kelipatan yang sesuai (misalnya 1/50 detik) untuk pergerakan gambar yang natural."
-        },
-        {
-            id: "cam-5",
-            num: 5,
-            text: "Menggunakan profil warna Standard/Natural (WB 5100-5600K). Sesuaikan dengan skintone objek.",
-            detail: "Atur White Balance agar warna kulit subjek terlihat akurat dan konsisten."
-        },
-        {
-            id: "cam-6",
-            num: 6,
-            text: "Menggunakan dual native ISO 100 atau 640 (640 jika low light)",
-            detail: "Dual native ISO membantu menjaga kualitas sinyal sensor dan meminimalkan noise pada kondisi kurang cahaya."
-        },
-        {
-            id: "cam-7",
-            num: 7,
-            text: "Aperture f:2.8 - f:4.0 (Jika group, gunakan f:4.0)",
-            detail: "Aperture lebih sempit memastikan semua objek dalam grup tetap berada dalam bidang fokus."
-        },
-        {
-            id: "cam-8",
-            num: 8,
-            text: "Filter Camera: Gunakan filter VND-CPL jika objek menggunakan kacamata atau banyak refleksi",
-            detail: "Membantu mengeleminasi pantulan cahaya lampu studio pada kacamata dosen."
-        },
-        {
-            id: "cam-9",
-            num: 9,
-            text: "Gunakan Focal Length 35mm untuk Cam 1 dan 50mm - 70mm untuk Cam 2",
-            detail: "Cam 1 untuk wide/medium shot, Cam 2 untuk tight/close-up shot portrait."
-        },
-        {
-            id: "cam-10",
-            num: 10,
-            text: "Prompter digunakan di camera 1",
-            detail: "Memudahkan dosen membaca script sambil tetap menatap lensa kamera utama secara natural."
-        }
-    ];
-
-    const tapingAudioItems: GuidelineItem[] = [
-        {
-            id: "aud-1",
-            num: 11,
-            text: "Untuk audio, minimal bitrate 24-bit, resolution 48khz.",
-            detail: "Standar kualitas audio resolusi tinggi untuk mempermudah pemrosesan audio lebih lanjut."
-        },
-        {
-            id: "aud-2",
-            num: 12,
-            text: "Untuk perekaman audio: gunakan Zoom H8 dan Shotgun Mic Sennheiser MKE 600 (prioritas), atau clip-on Hollyland (dimasukkan ke HP/tablet).",
-            detail: "Prioritaskan shotgun mic untuk suara ruang yang jernih, gunakan clip-on jika dosen aktif bergerak atau membutuhkan setup ringkas."
-        }
-    ];
-
-    const tapingLightingItems: GuidelineItem[] = [
-        {
-            id: "lit-1",
-            num: 13,
-            text: "Menggunakan prinsip 3-point lighting:",
-            detail: "Pengaturan pencahayaan tiga titik standar industri untuk memberikan dimensi dan memisahkan subjek dari latar belakang."
-        }
-    ];
-
-    const editingItems: GuidelineItem[] = [
-        {
-            id: "edt-1",
-            num: 1,
-            text: "Untuk video di dalam satu mata kuliah, diusahakan memiliki style video + editing (konsep, colour grading, lighting, font/typeface, assets) yang sama/mendekati.",
-            detail: "Konsistensi estetik membangun identitas visual materi kuliah yang profesional."
-        },
-        {
-            id: "edt-2",
-            num: 2,
-            text: "Menggunakan DCS Approved assets:",
-            subItems: [
-                "Font (Judul, Subjudul, Isi, details, subtitle)",
-                "Lower Third",
-                "UPH Opening and Closing scene"
-            ],
-            detail: "Wajib menggunakan template aset resmi yang telah disetujui untuk keseragaman brand UPH."
-        },
-        {
-            id: "edt-3",
-            num: 3,
-            text: "Menggunakan audio yang sudah diedit oleh sound engineer (prioritas). Jika di kondisi tertentu harus menggunakan audio yang belum diedit oleh sound engineer, maka video harus diupdate di kemudian hari menggunakan audio yang sudah diedit.",
-            detail: "Pastikan kualitas audio maksimal. Jika terpaksa rilis dengan audio mentah, jadwalkan revisi audio sesegera mungkin."
-        }
-    ];
-
-    // State for expanded detail items
-    const [expandedItems, setExpandedItems] = useState<Record<string, boolean>>({});
-
-    const toggleExpand = (id: string) => {
-        setExpandedItems(prev => ({
-            ...prev,
-            [id]: !prev[id]
-        }));
-    };
-
-    return (
-        <div className="min-h-screen bg-[#f6f8fb]">
-            <PageHeader
-                title="Quality Standard Guidelines"
-                description="Panduan penjaminan mutu produksi video pembelajaran resmi untuk tim Digital Content Specialist (DCS) UPH, dari pra-produksi, taping, hingga editing."
-                maxWidth="6xl"
-                actions={
-                    <div className="flex items-center gap-2.5 rounded-xl border border-slate-200 bg-slate-50/80 px-3.5 py-2">
-                        <ClipboardCheck className="h-4 w-4 text-emerald-600" />
-                        <span className="text-[13px] font-semibold text-slate-800">Version 2.1</span>
-                    </div>
-                }
-            />
-
-            <div className="mx-auto max-w-6xl space-y-8 px-5 py-6 sm:px-8">
-            {/* Grid Layout of Standards */}
-            <div className="space-y-8">
-                
-                {/* 1. PRE-PRODUCTION CARD */}
-                <div className="bg-white rounded-2xl border border-gray-200 shadow-xs overflow-hidden">
-                    <div className="bg-blue-50/50 border-b border-blue-100 px-6 py-4.5 flex items-center gap-3">
-                        <div className="p-2 bg-blue-500 text-white rounded-lg">
-                            <FileText className="w-5 h-5" />
-                        </div>
-                        <div>
-                            <h2 className="font-extrabold text-blue-950 text-base leading-none">PRE-PRODUCTION</h2>
-                            <p className="text-xs text-blue-700/80 mt-1">Perencanaan matang, jadwal ideal, dan koordinasi aset materi kuliah.</p>
-                        </div>
-                    </div>
-                    
-                    <div className="divide-y divide-gray-100">
-                        {preProductionItems.map((item) => (
-                            <StaticGuidelineRow 
-                                key={item.id} 
-                                item={item} 
-                                isExpanded={!!expandedItems[item.id]} 
-                                onToggleExpand={toggleExpand}
-                                themeColor="blue"
-                            />
-                        ))}
-                    </div>
-                </div>
-
-                {/* 2. TAPING CARD */}
-                <div className="bg-white rounded-2xl border border-gray-200 shadow-xs overflow-hidden">
-                    <div className="bg-emerald-50/50 border-b border-emerald-100 px-6 py-4.5 flex items-center gap-3">
-                        <div className="p-2 bg-emerald-500 text-white rounded-lg">
-                            <Video className="w-5 h-5" />
-                        </div>
-                        <div>
-                            <h2 className="font-extrabold text-emerald-950 text-base leading-none">TAPING (PRODUCTION)</h2>
-                            <p className="text-xs text-emerald-700/80 mt-1">Standar setup multi-camera, setingan audio, dan pencahayaan studio.</p>
-                        </div>
-                    </div>
-
-                    <div className="p-6 space-y-6">
-                        {/* Technical Camera Subsection */}
-                        <div>
-                            <h3 className="text-xs font-bold text-gray-400 uppercase tracking-wider mb-3 flex items-center gap-1.5">
-                                <span className="w-1.5 h-1.5 bg-emerald-500 rounded-full"></span>
-                                Camera Settings & Setup
-                            </h3>
-                            <div className="border border-gray-100 rounded-xl divide-y divide-gray-100 overflow-hidden">
-                                {tapingCameraItems.map((item) => (
-                                    <StaticGuidelineRow 
-                                        key={item.id} 
-                                        item={item} 
-                                        isExpanded={!!expandedItems[item.id]} 
-                                        onToggleExpand={toggleExpand}
-                                        themeColor="emerald"
-                                    />
-                                ))}
-                            </div>
-                        </div>
-
-                        {/* Audio Setup Subsection */}
-                        <div>
-                            <h3 className="text-xs font-bold text-gray-400 uppercase tracking-wider mb-3 flex items-center gap-1.5">
-                                <span className="w-1.5 h-1.5 bg-cyan-500 rounded-full"></span>
-                                Audio Capture Settings
-                            </h3>
-                            <div className="border border-gray-100 rounded-xl divide-y divide-gray-100 overflow-hidden">
-                                {tapingAudioItems.map((item) => (
-                                    <StaticGuidelineRow 
-                                        key={item.id} 
-                                        item={item} 
-                                        isExpanded={!!expandedItems[item.id]} 
-                                        onToggleExpand={toggleExpand}
-                                        themeColor="cyan"
-                                    />
-                                ))}
-                            </div>
-                        </div>
-
-                        {/* Lighting Setup Subsection */}
-                        <div>
-                            <h3 className="text-xs font-bold text-gray-400 uppercase tracking-wider mb-3 flex items-center gap-1.5">
-                                <span className="w-1.5 h-1.5 bg-amber-500 rounded-full"></span>
-                                Studio Lighting configuration
-                            </h3>
-                            <div className="border border-gray-100 rounded-xl overflow-hidden divide-y divide-gray-100">
-                                {tapingLightingItems.map((item) => (
-                                    <StaticGuidelineRow 
-                                        key={item.id} 
-                                        item={item} 
-                                        isExpanded={!!expandedItems[item.id]} 
-                                        onToggleExpand={toggleExpand}
-                                        themeColor="amber"
-                                    />
-                                ))}
-                                
-                                {/* 3-Point Lighting Spec Box */}
-                                <div className="bg-amber-50/20 p-5 space-y-4">
-                                    <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                                        
-                                        {/* Key Light Card */}
-                                        <div className="bg-white p-4 rounded-xl border border-amber-100/70 shadow-2xs space-y-2">
-                                            <div className="flex items-center justify-between">
-                                                <span className="text-[10px] bg-amber-100 text-amber-800 font-bold px-2 py-0.5 rounded-full uppercase">Point 1</span>
-                                                <span className="text-xs font-extrabold text-amber-600">70% - 100% Intensity</span>
-                                            </div>
-                                            <h4 className="text-sm font-extrabold text-gray-800">Key Light</h4>
-                                            <p className="text-xs text-gray-500 leading-relaxed">
-                                                **Godox SL 120 Mark III**
-                                                <br />Diletakkan di sebelah kanan kamera utama, posisi menghadap ke bawah ~45 derajat.
-                                            </p>
-                                        </div>
-
-                                        {/* Fill Light Card */}
-                                        <div className="bg-white p-4 rounded-xl border border-amber-100/70 shadow-2xs space-y-2">
-                                            <div className="flex items-center justify-between">
-                                                <span className="text-[10px] bg-amber-100 text-amber-800 font-bold px-2 py-0.5 rounded-full uppercase">Point 2</span>
-                                                <span className="text-xs font-extrabold text-amber-600">30% - 70% Intensity</span>
-                                            </div>
-                                            <h4 className="text-sm font-extrabold text-gray-800">Fill Light</h4>
-                                            <p className="text-xs text-gray-500 leading-relaxed">
-                                                **Godox SL 120 Mark III**
-                                                <br />Posisi berseberangan dengan key light untuk melembutkan bayangan objek.
-                                            </p>
-                                        </div>
-
-                                        {/* Back Light Card */}
-                                        <div className="bg-white p-4 rounded-xl border border-amber-100/70 shadow-2xs space-y-2">
-                                            <div className="flex items-center justify-between">
-                                                <span className="text-[10px] bg-amber-100 text-amber-800 font-bold px-2 py-0.5 rounded-full uppercase">Point 3</span>
-                                                <span className="text-xs font-extrabold text-emerald-600">Cinematic Depth</span>
-                                            </div>
-                                            <h4 className="text-sm font-extrabold text-gray-800">Back / Rim / Hair Light</h4>
-                                            <p className="text-xs text-gray-500 leading-relaxed">
-                                                **Godox TL 60 / Lampu Hias**
-                                                <br />Fungsi untuk estetika dan memberikan depth / kesan cinematic pada video pembelajaran.
-                                            </p>
-                                        </div>
-
-                                    </div>
-                                </div>
-                            </div>
-                        </div>
-
-                    </div>
-                </div>
-
-                {/* 3. EDITING & ASSETS CARD */}
-                <div className="bg-white rounded-2xl border border-gray-200 shadow-xs overflow-hidden">
-                    <div className="bg-indigo-50/50 border-b border-indigo-100 px-6 py-4.5 flex items-center gap-3">
-                        <div className="p-2 bg-indigo-500 text-white rounded-lg">
-                            <Sliders className="w-5 h-5" />
-                        </div>
-                        <div>
-                            <h2 className="font-extrabold text-indigo-950 text-base leading-none">EDITING, AUDIO & APPROVED ASSETS</h2>
-                            <p className="text-xs text-indigo-700/80 mt-1">Standar branding aset DCS, style editing konsisten, dan pemrosesan audio engineer.</p>
-                        </div>
-                    </div>
-
-                    <div className="divide-y divide-gray-100">
-                        {editingItems.map((item) => (
-                            <StaticGuidelineRow 
-                                key={item.id} 
-                                item={item} 
-                                isExpanded={!!expandedItems[item.id]} 
-                                onToggleExpand={toggleExpand}
-                                themeColor="indigo"
-                            />
-                        ))}
-                    </div>
-                </div>
-
-            </div>
-
-            {/* Bottom Preview Banner: DCS Peer-Review System */}
-            <div className="bg-linear-to-r from-gray-900 to-slate-800 text-white p-6 rounded-2xl border border-gray-800 shadow-lg flex flex-col md:flex-row md:items-center justify-between gap-6 relative overflow-hidden">
-                <div className="absolute right-0 top-0 w-64 h-64 bg-emerald-500/10 rounded-full blur-3xl -z-1"></div>
-                
-                <div className="space-y-2 max-w-2xl relative z-10">
-                    <div className="inline-flex items-center gap-1.5 bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 px-2.5 py-0.5 rounded-full text-[10px] font-semibold uppercase tracking-wider">
-                        <Users className="w-3 h-3" />
-                        Rencana Mendatang: Cross-Review
-                    </div>
-                    <h3 className="text-lg font-bold tracking-tight">Sistem Scoring Peer-Review DCS</h3>
-                    <p className="text-xs text-gray-300 leading-relaxed">
-                        Kedepannya, kita akan mengintegrasikan sistem **scoring silang**. Anggota DCS akan menerima satu tautan video secara acak tiap term dari sesama rekan (tanpa mengetahui pembuatnya), lalu melakukan penilaian kualitas langsung pada halaman ini menggunakan panduan di atas.
-                    </p>
-                </div>
-                
-                <div className="bg-gray-800/60 border border-gray-700 p-4 rounded-xl flex items-center gap-3 self-start md:self-auto min-w-[210px] relative z-10">
-                    <div className="p-2 bg-emerald-500/20 text-emerald-400 rounded-lg">
-                        <ClipboardCheck className="w-5 h-5" />
-                    </div>
-                    <div>
-                        <div className="text-[10px] text-gray-400 font-bold uppercase tracking-wider">System Launch</div>
-                        <div className="text-sm font-extrabold text-white">Next Phase (T3)</div>
-                    </div>
-                </div>
-            </div>
-            </div>
-        </div>
-    )
+function unwrapVideoRelation(raw: RawVideoRelation | RawVideoRelation[] | null) {
+  const v = Array.isArray(raw) ? raw[0] : raw;
+  const p = Array.isArray(v?.projects) ? v?.projects[0] : v?.projects;
+  return {
+    title: v?.title ?? 'Untitled video',
+    video_link: v?.video_link ?? null,
+    duration_minutes: v?.duration_minutes ?? null,
+    duration_seconds: v?.duration_seconds ?? null,
+    course_name: p?.course_name ?? 'Course',
+  };
 }
 
-// Row component for static guideline item
-interface StaticGuidelineRowProps {
-    item: GuidelineItem;
-    isExpanded: boolean;
-    onToggleExpand: (id: string) => void;
-    themeColor: "blue" | "emerald" | "cyan" | "amber" | "indigo";
-}
+export default async function QualityPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ tab?: string }>;
+}) {
+  const supabase = await createClient();
+  const resolvedParams = await searchParams;
 
-function StaticGuidelineRow({ item, isExpanded, onToggleExpand, themeColor }: StaticGuidelineRowProps) {
-    const colors = {
-        blue: {
-            bulletBg: "bg-blue-50 text-blue-700",
-            rowBg: "hover:bg-blue-50/10",
-        },
-        emerald: {
-            bulletBg: "bg-emerald-50 text-emerald-700",
-            rowBg: "hover:bg-emerald-50/10",
-        },
-        cyan: {
-            bulletBg: "bg-cyan-50 text-cyan-700",
-            rowBg: "hover:bg-cyan-50/10",
-        },
-        amber: {
-            bulletBg: "bg-amber-50 text-amber-700",
-            rowBg: "hover:bg-amber-50/10",
-        },
-        indigo: {
-            bulletBg: "bg-indigo-50 text-indigo-700",
-            rowBg: "hover:bg-indigo-50/10",
-        }
-    }[themeColor];
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  if (!user) redirect('/login');
 
-    return (
-        <div className={`p-4 sm:p-5 flex items-start gap-4 transition-all ${colors.rowBg}`}>
-            {/* Number bullet */}
-            <div className={`flex-shrink-0 w-7 h-7 rounded-lg flex items-center justify-center font-bold text-xs ${colors.bulletBg}`}>
-                {item.num}
-            </div>
+  const [{ data: myProfile }, yearScope] = await Promise.all([
+    supabase
+      .from('profiles')
+      .select('id, full_name, role, default_project_role')
+      .eq('id', user.id)
+      .single(),
+    getYearScope(supabase),
+  ]);
 
-            {/* Content text */}
-            <div className="flex-1 min-w-0">
-                <div className="flex items-start justify-between gap-3">
-                    <p className="text-sm font-semibold text-gray-800 leading-snug">
-                        {item.text}
-                    </p>
-                    
-                    {item.detail && (
-                        <button 
-                            onClick={() => onToggleExpand(item.id)}
-                            className="text-gray-400 hover:text-gray-600 p-0.5 hover:bg-gray-100 rounded-md transition-colors"
-                            title="Tampilkan Detail Penjelasan"
-                        >
-                            {isExpanded ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
-                        </button>
-                    )}
-                </div>
+  const isAdmin = myProfile?.role === 'Admin';
+  const isEditorRole =
+    myProfile?.role === 'Digital Content Specialist' &&
+    (!myProfile.default_project_role ||
+      myProfile.default_project_role === 'Main Editor / Videographer');
 
-                {/* Subitems (specifically for Approved Assets) */}
-                {item.subItems && (
-                    <ul className="mt-3 pl-4 border-l-2 border-indigo-200 space-y-1.5 text-xs text-gray-500 font-medium">
-                        {item.subItems.map((sub, index) => (
-                            <li key={index} className="flex items-center gap-2">
-                                <span className="w-1.5 h-1.5 bg-indigo-400 rounded-full flex-shrink-0"></span>
-                                <span>{sub}</span>
-                            </li>
-                        ))}
-                    </ul>
-                )}
+  // Load peer review cycles, user's own blind tasks, and anonymized results in parallel.
+  // NOTE: Notice `myTasksRes` explicitly does NOT select `editor_id` so the browser
+  // never even receives editor IDs on evaluator cards.
+  const [cyclesRes, myTasksRes, resultsRes, adminAssignmentsRes, profilesRes] = await Promise.all([
+    supabase
+      .from('peer_review_cycles')
+      .select('*')
+      .order('period_start', { ascending: false })
+      .order('created_at', { ascending: false }),
+    supabase
+      .from('peer_review_assignments')
+      .select(`
+        id, cycle_id, status, video_id,
+        score_lighting, score_framing, score_typography_layout, score_sound, score_additional_values,
+        notes, submitted_at,
+        videos (
+          id, title, video_link, duration_minutes, duration_seconds,
+          projects ( course_name )
+        )
+      `)
+      .eq('evaluator_id', user.id)
+      .order('id', { ascending: true }),
+    supabase.rpc('get_peer_review_results', {
+      p_cycle_id: null,
+      p_include_open: isAdmin,
+    }),
+    isAdmin
+      ? supabase
+          .from('peer_review_assignments')
+          .select(`
+            id, cycle_id, evaluator_id, editor_id, video_id,
+            evaluator_group, selection_tier, status,
+            score_lighting, score_framing, score_typography_layout, score_sound, score_additional_values,
+            notes, submitted_at,
+            videos (
+              id, title, video_link, duration_minutes, duration_seconds,
+              projects ( course_name )
+            )
+          `)
+          .order('id', { ascending: true })
+      : Promise.resolve({ data: [], error: null }),
+    isAdmin
+      ? supabase
+          .from('profiles')
+          .select('id, full_name, role, default_project_role, is_active')
+          .order('full_name')
+      : Promise.resolve({ data: [], error: null }),
+  ]);
 
-                {/* Collapsible explanations */}
-                {isExpanded && item.detail && (
-                    <div className="mt-3 bg-gray-50 border border-gray-100 p-3 rounded-lg text-xs text-gray-600 leading-relaxed flex items-start gap-2 animate-in fade-in slide-in-from-top-1 duration-150">
-                        <Info className="w-4 h-4 text-gray-400 flex-shrink-0 mt-0.5" />
-                        <div>
-                            <span className="font-bold text-gray-700 block mb-0.5">Penjelasan Tambahan:</span>
-                            {item.detail}
-                        </div>
-                    </div>
-                )}
-            </div>
-        </div>
-    )
+  // Graceful fallback if `db_schema_peer_review.sql` has not been run in Supabase yet
+  const migrationMissing =
+    cyclesRes.error?.code === '42P01' ||
+    cyclesRes.error?.code === 'PGRST205' ||
+    myTasksRes.error?.code === '42P01' ||
+    resultsRes.error?.code === '42883';
+
+  const cycles: PeerReviewCycle[] = migrationMissing
+    ? []
+    : ((cyclesRes.data ?? []) as PeerReviewCycle[]);
+
+  const myTasks: BlindPeerReviewTask[] = migrationMissing
+    ? []
+    : (myTasksRes.data ?? []).map((row) => {
+        const meta = unwrapVideoRelation(
+          row.videos as unknown as RawVideoRelation | RawVideoRelation[] | null,
+        );
+        return {
+          id: row.id,
+          cycle_id: row.cycle_id,
+          status: row.status as BlindPeerReviewTask['status'],
+          video_id: row.video_id,
+          video_title: meta.title,
+          video_link: meta.video_link,
+          duration_minutes: meta.duration_minutes,
+          duration_seconds: meta.duration_seconds,
+          course_name: meta.course_name,
+          score_lighting: row.score_lighting,
+          score_framing: row.score_framing,
+          score_typography_layout: row.score_typography_layout,
+          score_sound: row.score_sound,
+          score_additional_values: row.score_additional_values,
+          notes: row.notes,
+          submitted_at: row.submitted_at,
+        };
+      });
+
+  const anonymizedResults: AnonymizedPeerReviewResult[] =
+    migrationMissing || resultsRes.error
+      ? []
+      : ((resultsRes.data ?? []) as AnonymizedPeerReviewResult[]);
+
+  const adminAssignments: AdminPeerReviewAssignment[] =
+    migrationMissing || !isAdmin
+      ? []
+      : (adminAssignmentsRes.data ?? []).map((row) => {
+          const meta = unwrapVideoRelation(
+            row.videos as unknown as RawVideoRelation | RawVideoRelation[] | null,
+          );
+          return {
+            id: row.id,
+            cycle_id: row.cycle_id,
+            evaluator_id: row.evaluator_id,
+            editor_id: row.editor_id,
+            video_id: row.video_id,
+            evaluator_group: row.evaluator_group as AdminPeerReviewAssignment['evaluator_group'],
+            selection_tier: row.selection_tier,
+            status: row.status as AdminPeerReviewAssignment['status'],
+            score_lighting: row.score_lighting,
+            score_framing: row.score_framing,
+            score_typography_layout: row.score_typography_layout,
+            score_sound: row.score_sound,
+            score_additional_values: row.score_additional_values,
+            notes: row.notes,
+            submitted_at: row.submitted_at,
+            video_title: meta.title,
+            video_link: meta.video_link,
+            duration_minutes: meta.duration_minutes,
+            duration_seconds: meta.duration_seconds,
+            course_name: meta.course_name,
+          };
+        });
+
+  const profiles: PeerReviewProfileOption[] = isAdmin
+    ? ((profilesRes.data ?? []) as PeerReviewProfileOption[])
+    : [];
+
+  const sortedTerms = [...yearScope.terms].sort((a, b) => b.name.localeCompare(a.name));
+  const termOptions = sortedTerms.map((t) => ({
+    id: t.id,
+    name: t.name,
+    yearName: yearScope.termYearName[t.id] ?? null,
+  }));
+
+  // Smart default date window for creating a new cycle:
+  // Active academic year start → today (capped inside year bounds)
+  const bounds = academicYearDateBounds(yearScope.active?.name);
+  const todayIso = new Date().toISOString().slice(0, 10);
+  const defaultPeriodStart = bounds?.from ?? `${new Date().getFullYear()}-08-01`;
+  const defaultPeriodEnd =
+    bounds && todayIso >= bounds.from && todayIso <= bounds.to ? todayIso : bounds?.to ?? todayIso;
+  const activeYearTerms = sortedTerms.filter((t) => yearScope.activeTermIds.includes(t.id));
+  const defaultTerm = activeYearTerms[activeYearTerms.length - 1] ?? sortedTerms[0] ?? null;
+  const defaultCycleName = defaultTerm
+    ? `Term ${defaultTerm.name} Peer Review`
+    : `${yearScope.active?.name ?? new Date().getFullYear()} Peer Review`;
+
+  return (
+    <QualityWorkspace
+      userId={user.id}
+      isAdmin={isAdmin}
+      isEditorRole={isEditorRole}
+      migrationMissing={migrationMissing}
+      initialTab={resolvedParams.tab}
+      cycles={cycles}
+      myTasks={myTasks}
+      anonymizedResults={anonymizedResults}
+      adminAssignments={adminAssignments}
+      profiles={profiles}
+      terms={termOptions}
+      defaultPeriodStart={defaultPeriodStart}
+      defaultPeriodEnd={defaultPeriodEnd}
+      defaultTermId={defaultTerm?.id ?? null}
+      defaultCycleName={defaultCycleName}
+    />
+  );
 }

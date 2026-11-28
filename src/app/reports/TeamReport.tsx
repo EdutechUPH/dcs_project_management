@@ -15,11 +15,13 @@
 import {
     collectFeedbackComments,
     deliverableCompleteness,
+    deliverableCredit,
     editorCredit,
     firstFeedback,
     isProjectCompleted,
     isProjectOngoing,
     isProjectParked,
+    isVideoAwaitingApproval,
     isVideoCompleted,
     isVideoDelivered,
     isVideoInProduction,
@@ -28,10 +30,14 @@ import {
     runtimeMinutes,
     satisfaction,
     summarisePunctuality,
+    summariseRevisions,
+    teamDeliverableSummary,
     trackerCompleteness,
     type MetricProject,
     type MetricVideo,
+    type RevisionLogSample,
 } from '@/lib/reports/metrics';
+import type { TeamPeerReviewSummary } from '@/lib/peer-review';
 import { roleTheme } from '@/lib/roles';
 import { formatMinutes } from '@/components/insight/tokens';
 import {
@@ -43,6 +49,8 @@ import {
     Figure,
     Footer,
     Masthead,
+    MetricRateCard,
+    Rating,
     RatingRow,
     SectionRule,
     SectionTitle,
@@ -50,6 +58,8 @@ import {
     buildFacultyColours,
     facultySplit,
 } from './parts';
+
+import { DEFAULT_REPORT_SECTIONS, type ReportSectionVisibility } from './report-sections';
 
 export type TeamMember = {
     id: string;
@@ -64,6 +74,9 @@ type Props = {
     termNames: string[];
     periodLabel?: string | null;
     generatedAt: string;
+    revisionLogs?: RevisionLogSample[];
+    teamPeerReview?: TeamPeerReviewSummary | null;
+    sections?: ReportSectionVisibility;
 };
 
 const sheet = 'report-page flex flex-col p-[13mm] text-[10pt] text-gray-900 shadow-lg print:shadow-none';
@@ -79,16 +92,32 @@ const BASE_SHEETS = [
     'How it was received',
 ] as const;
 
+const COMPLETENESS_SHEET_TITLE = 'Subtitles & record-keeping';
 const COMMENTS_SHEET_TITLE = 'Lecturer comments';
 
-export default function TeamReport({ projects, members, termNames, periodLabel = null, generatedAt }: Props) {
+export default function TeamReport({
+    projects,
+    members,
+    termNames,
+    periodLabel = null,
+    generatedAt,
+    revisionLogs = [],
+    teamPeerReview = null,
+    sections = DEFAULT_REPORT_SECTIONS,
+}: Props) {
     const allFeedbackComments = collectFeedbackComments(projects);
     const qualitativeFeedback = allFeedbackComments.filter(
         e => Boolean(e.improvementAspects || e.overallComments || e.needsImprovement),
     );
-    const sheetTitles = qualitativeFeedback.length > 0
-        ? [...BASE_SHEETS, COMMENTS_SHEET_TITLE]
-        : [...BASE_SHEETS];
+    const showCompletenessSheet = sections.completeness;
+    const showCommentsSheet = sections.lecturerComments && qualitativeFeedback.length > 0;
+    const sheetTitles: string[] = [
+        ...BASE_SHEETS,
+        ...(showCompletenessSheet ? [COMPLETENESS_SHEET_TITLE] : []),
+        ...(showCommentsSheet ? [COMMENTS_SHEET_TITLE] : []),
+    ];
+    const completenessSheetIdx = showCompletenessSheet ? 3 : -1;
+    const commentsSheetIdx = showCommentsSheet ? (showCompletenessSheet ? 4 : 3) : -1;
     const footer = (index: number) =>
         `Sheet ${index + 1} of ${sheetTitles.length} · ${sheetTitles[index]}`;
     // -----------------------------------------------------------------------
@@ -104,8 +133,20 @@ export default function TeamReport({ projects, members, termNames, periodLabel =
     const completedVideos = allVideos.filter(v => isVideoCompleted(v.video));
     const deliveredVideos = allVideos.filter(v => isVideoDelivered(v.video));
     const inProductionVideos = allVideos.filter(v => isVideoInProduction(v.video, v.project));
+    const awaitingApprovalVideos = allVideos.filter(
+        v => isVideoAwaitingApproval(v.video) && isVideoInProduction(v.video, v.project),
+    );
+    const awaitingApprovalMinutes = awaitingApprovalVideos.reduce(
+        (sum, v) => sum + runtimeMinutes(v.video),
+        0,
+    );
     const totalMinutes = completedVideos.reduce((sum, v) => sum + runtimeMinutes(v.video), 0);
     const punctuality = summarisePunctuality(deliveredVideos);
+    const revisionQuality = summariseRevisions(
+        allVideos.map(v => v.video),
+        revisionLogs,
+    );
+    const teamDeliverables = teamDeliverableSummary(projects);
 
     // Completed videos carrying no duration at all. The runtime headline is a sum over the
     // ones that do, so a gap here means the figure is an undercount — and a runtime total
@@ -198,22 +239,62 @@ export default function TeamReport({ projects, members, termNames, periodLabel =
                     generatedAt={generatedAt}
                 />
 
-                <div className="mt-7 flex-1 space-y-7">
-                    <SectionRule>The year in figures</SectionRule>
+                <div className="mt-7 flex-1 space-y-6">
+                    <SectionRule>
+                        {periodLabel ? 'The period in figures' : 'The year in figures'}
+                    </SectionRule>
 
-                    <section className="report-block grid grid-cols-3 gap-2.5">
-                        <Figure value={String(completedVideos.length)} label="videos completed" lead />
-                        <Figure value={formatMinutes(totalMinutes)} label="runtime delivered" lead />
-                        <Figure value={String(completedProjects.length)} label="projects completed" lead />
-                        <Figure value={String(inProductionVideos.length)} label="videos in production" />
-                        <Figure
-                            value={measuredVideos > 0
-                                ? `${(totalMinutes / measuredVideos).toFixed(1)}m`
-                                : '—'}
-                            label="average video length"
-                        />
-                        <Figure value={String(faculties.length)} label="faculties served" />
+                    <section className="report-block space-y-2">
+                        <div className="grid grid-cols-3 gap-2.5">
+                            <Figure value={String(completedVideos.length)} label="videos completed" lead />
+                            <Figure value={formatMinutes(totalMinutes)} label="runtime delivered" lead />
+                            <Figure value={String(completedProjects.length)} label="projects completed" lead />
+                            <Figure value={String(inProductionVideos.length)} label="videos in production" />
+                            <Figure
+                                value={measuredVideos > 0
+                                    ? `${(totalMinutes / measuredVideos).toFixed(1)}m`
+                                    : '—'}
+                                label="average video length"
+                            />
+                            <Figure value={String(faculties.length)} label="faculties served" />
+                        </div>
+                        {awaitingApprovalVideos.length > 0 && (
+                            <p className="rounded border border-blue-200/80 bg-blue-50/60 px-3 py-1.5 text-[8pt] font-semibold text-blue-900">
+                                +{awaitingApprovalVideos.length}{' '}
+                                {awaitingApprovalVideos.length === 1 ? 'video' : 'videos'}
+                                {awaitingApprovalMinutes > 0
+                                    ? ` (${formatMinutes(awaitingApprovalMinutes)})`
+                                    : ''}{' '}
+                                delivered, awaiting lecturer approval
+                            </p>
+                        )}
                     </section>
+
+                    {teamDeliverables.total > 0 && (
+                        <section className="report-block rounded border border-gray-200 px-4 py-3">
+                            <div className="flex items-baseline justify-between gap-3">
+                                <SectionTitle>Non-video deliverables</SectionTitle>
+                                <span className="text-[8pt] font-semibold tabular-nums text-gray-700">
+                                    {teamDeliverables.completed} of {teamDeliverables.total} done
+                                    {teamDeliverables.inReview > 0 && ` · ${teamDeliverables.inReview} in review`}
+                                    {teamDeliverables.inProgress > 0 && ` · ${teamDeliverables.inProgress} in progress`}
+                                </span>
+                            </div>
+                            <div className="mt-2.5 grid grid-cols-3 gap-2 text-[8pt]">
+                                {teamDeliverables.byType.slice(0, 6).map(row => (
+                                    <div
+                                        key={row.type}
+                                        className="flex items-baseline justify-between rounded bg-gray-50 px-2.5 py-1.5"
+                                    >
+                                        <span className="truncate text-gray-700">{row.type}</span>
+                                        <span className="ml-2 shrink-0 font-semibold tabular-nums text-gray-900">
+                                            {row.completed}/{row.total}
+                                        </span>
+                                    </div>
+                                ))}
+                            </div>
+                        </section>
+                    )}
 
                     <section className="report-block rounded border border-gray-200 px-4 py-3">
                         <SectionTitle>Where the projects stand</SectionTitle>
@@ -268,22 +349,21 @@ export default function TeamReport({ projects, members, termNames, periodLabel =
                         <FacultySplit split={faculties} />
                     </section>
 
-                    <section className="report-block rounded border border-gray-200 px-4 py-2.5 text-[8.5pt]">
-                        <span className="font-semibold">On-time delivery: </span>
-                        {punctuality.rate != null ? (
-                            <span>
-                                {punctuality.rate.toFixed(0)}% — {punctuality.onTime} on time,{' '}
+                    <MetricRateCard
+                        title="On-time delivery"
+                        rate={punctuality.rate}
+                        breakdown={
+                            <>
+                                <strong className="font-semibold text-gray-800">
+                                    {punctuality.onTime} on time
+                                </strong>
+                                {' · '}
                                 {punctuality.late} late
-                                {punctuality.notTracked > 0 && `, ${punctuality.notTracked} not tracked`}
-                            </span>
-                        ) : (
-                            <span className="text-gray-600">
-                                not measurable for these terms. Delivery dates are recorded from July 2026,
-                                so nothing completed before then can be counted on time or late — and is
-                                not counted as either.
-                            </span>
-                        )}
-                    </section>
+                                {punctuality.notTracked > 0 && ` · ${punctuality.notTracked} not tracked`}
+                            </>
+                        }
+                        emptyText="Delivery dates tracked from July 2026."
+                    />
                 </div>
 
                 <Footer>{footer(0)}</Footer>
@@ -347,12 +427,8 @@ export default function TeamReport({ projects, members, termNames, periodLabel =
                             ))}
                         </ul>
                         {unattributed > 0 && (
-                            // Stated rather than absorbed: without this the table appears to
-                            // disagree with sheet 1 by exactly this many videos.
-                            <p className="mt-2.5 text-[7.5pt] leading-relaxed text-gray-500">
-                                {unattributed} completed {unattributed === 1 ? 'video has' : 'videos have'} no
-                                editor recorded, so {unattributed === 1 ? 'it is' : 'they are'} counted in the
-                                team total on sheet 1 but credited to nobody here.
+                            <p className="mt-2.5 text-[7.5pt] text-gray-500">
+                                {unattributed} completed {unattributed === 1 ? 'video' : 'videos'} without an editor recorded.
                             </p>
                         )}
                     </section>
@@ -375,6 +451,7 @@ export default function TeamReport({ projects, members, termNames, periodLabel =
                         title="Design, live streaming & event coverage"
                         rows={specialistRows}
                         termProjects={projects.length}
+                        projects={projects}
                         showHeldRoles
                     />
 
@@ -399,7 +476,7 @@ export default function TeamReport({ projects, members, termNames, periodLabel =
                     generatedAt={generatedAt}
                 />
 
-                <div className="mt-7 flex-1 space-y-7">
+                <div className="mt-7 flex-1 space-y-6">
                     <SectionRule>Lecturer satisfaction</SectionRule>
 
                     {scores.responses > 0 ? (
@@ -451,59 +528,135 @@ export default function TeamReport({ projects, members, termNames, periodLabel =
                         </p>
                     )}
 
-                    <SectionRule>Subtitles</SectionRule>
+                    {/* First-pass approval & revision quality */}
+                    {revisionQuality.completedVideos > 0 && (
+                        <MetricRateCard
+                            title="First-pass approval"
+                            rate={revisionQuality.firstPassRate}
+                            breakdown={
+                                <>
+                                    <strong className="font-semibold text-gray-800">
+                                        {revisionQuality.firstPassCompleted} of{' '}
+                                        {revisionQuality.completedVideos}
+                                    </strong>{' '}
+                                    completed videos approved without external revision
+                                    {(revisionQuality.externalRounds > 0 ||
+                                        revisionQuality.internalRounds > 0) && (
+                                        <>
+                                            {' · '}
+                                            {revisionQuality.externalRounds} external{' '}
+                                            {revisionQuality.externalRounds === 1 ? 'revision' : 'revisions'}
+                                            {revisionQuality.internalRounds > 0 &&
+                                                `, +${revisionQuality.internalRounds} internal ID QC`}
+                                        </>
+                                    )}
+                                </>
+                            }
+                        />
+                    )}
 
-                    <section>
-                        <ul className="space-y-2.5">
-                            {/* "Marked as", not "with": these are tick boxes somebody has to
-                                remember to tick, so a near-empty row is at least as likely to mean
-                                the box is unused as it is to mean the subtitles were never made. */}
-                            <CoverageRow
-                                label="Completed videos marked as having an Indonesian subtitle"
-                                have={deliverable.withIndonesianSubtitles}
-                                total={deliverable.completedVideos}
-                            />
-                            <CoverageRow
-                                label="Completed videos marked as having an English subtitle"
-                                have={deliverable.withEnglishSubtitles}
-                                total={deliverable.completedVideos}
-                            />
-                        </ul>
-                    </section>
-
-                    <SectionRule>Data completion</SectionRule>
-
-                    <section>
-                        <ul className="space-y-2.5">
-                            <CoverageRow
-                                label="Videos with an editor recorded"
-                                have={tracker.withEditor}
-                                total={tracker.videos}
-                            />
-                            <CoverageRow
-                                label="Videos with a duration recorded"
-                                have={tracker.withDuration}
-                                total={tracker.videos}
-                            />
-                            <CoverageRow
-                                label="Videos with a delivery date"
-                                have={tracker.withDeliveryDate}
-                                total={tracker.videos}
-                            />
-                            {/* No "videos with their own deadline" row. A video's deadline is
-                                its own `due_date` if it has one and the project's otherwise
-                                (AI_README §11), so the blank is the normal case and an override
-                                is the exception. Counting it as completeness would mark a
-                                perfectly-kept record as 0% complete. */}
-                        </ul>
-                    </section>
+                    {/* Team-wide blind peer review quality averages */}
+                    {sections.peerReview && teamPeerReview && (
+                        <>
+                            <SectionRule>Team peer quality review</SectionRule>
+                            <section className="report-block rounded border border-gray-200 px-4 py-3">
+                                <div className="flex flex-wrap items-baseline justify-between gap-2">
+                                    <SectionTitle>Internal blind review averages</SectionTitle>
+                                    <span className="text-[8pt] text-gray-600 tabular-nums">
+                                        {teamPeerReview.overallScore != null && (
+                                            <strong className="mr-1.5 text-[9.5pt] font-bold text-gray-900">
+                                                {teamPeerReview.overallScore.toFixed(1)} / 5
+                                            </strong>
+                                        )}
+                                        {teamPeerReview.reviewCount}{' '}
+                                        {teamPeerReview.reviewCount === 1 ? 'review' : 'reviews'} across{' '}
+                                        {teamPeerReview.uniqueVideoCount}{' '}
+                                        {teamPeerReview.uniqueVideoCount === 1 ? 'video' : 'videos'}
+                                        {teamPeerReview.cycleNames.length > 0 &&
+                                            ` · ${teamPeerReview.cycleNames.join(', ')}`}
+                                    </span>
+                                </div>
+                                <div className="mt-3 grid grid-cols-5 gap-3">
+                                    {teamPeerReview.criteria
+                                        .filter(c => c.score != null)
+                                        .map(c => (
+                                            <Rating
+                                                key={c.key}
+                                                label={c.shortLabel}
+                                                score={c.score as number}
+                                            />
+                                        ))}
+                                </div>
+                            </section>
+                        </>
+                    )}
                 </div>
 
                 <Footer>{footer(2)}</Footer>
             </article>
 
-            {/* ============================ SHEET 4 (when written feedback exists) ============================ */}
-            {qualitativeFeedback.length > 0 && (
+            {/* ============================ SHEET 4: SUBTITLES & RECORD-KEEPING ============================ */}
+            {showCompletenessSheet && (
+                <article className={sheet}>
+                    <Masthead
+                        kicker="Team report · Record-keeping"
+                        title={COMPLETENESS_SHEET_TITLE}
+                        chip={`${tracker.videos} videos`}
+                        terms={termNames}
+                        periodLabel={periodLabel}
+                        generatedAt={generatedAt}
+                    />
+
+                    <div className="mt-7 flex-1 space-y-7">
+                        <SectionRule>Subtitles</SectionRule>
+
+                        <section>
+                            <ul className="space-y-2.5">
+                                {/* "Marked as", not "with": these are tick boxes somebody has to
+                                    remember to tick, so a near-empty row is at least as likely to mean
+                                    the box is unused as it is to mean the subtitles were never made. */}
+                                <CoverageRow
+                                    label="Completed videos marked as having an Indonesian subtitle"
+                                    have={deliverable.withIndonesianSubtitles}
+                                    total={deliverable.completedVideos}
+                                />
+                                <CoverageRow
+                                    label="Completed videos marked as having an English subtitle"
+                                    have={deliverable.withEnglishSubtitles}
+                                    total={deliverable.completedVideos}
+                                />
+                            </ul>
+                        </section>
+
+                        <SectionRule>Data completion</SectionRule>
+
+                        <section>
+                            <ul className="space-y-2.5">
+                                <CoverageRow
+                                    label="Videos with an editor recorded"
+                                    have={tracker.withEditor}
+                                    total={tracker.videos}
+                                />
+                                <CoverageRow
+                                    label="Videos with a duration recorded"
+                                    have={tracker.withDuration}
+                                    total={tracker.videos}
+                                />
+                                <CoverageRow
+                                    label="Videos with a delivery date"
+                                    have={tracker.withDeliveryDate}
+                                    total={tracker.videos}
+                                />
+                            </ul>
+                        </section>
+                    </div>
+
+                    <Footer>{footer(completenessSheetIdx)}</Footer>
+                </article>
+            )}
+
+            {/* ============================ FINAL SHEET (when written feedback exists & enabled) ============================ */}
+            {showCommentsSheet && (
                 <article className={sheet}>
                     <Masthead
                         kicker="Team report · Qualitative feedback"
@@ -516,10 +669,6 @@ export default function TeamReport({ projects, members, termNames, periodLabel =
 
                     <div className="mt-7 flex-1 space-y-5">
                         <SectionRule>Lecturer comments &amp; suggestions</SectionRule>
-                        <p className="text-[8.5pt] leading-relaxed text-gray-500">
-                            Written comments and improvement suggestions from post-project feedback forms
-                            (newest first; ratings-only responses without written text are omitted).
-                        </p>
 
                         <ul className="space-y-3.5">
                             {qualitativeFeedback.map(entry => {
@@ -601,7 +750,7 @@ export default function TeamReport({ projects, members, termNames, periodLabel =
                         </ul>
                     </div>
 
-                    <Footer>{footer(3)}</Footer>
+                    <Footer>{footer(commentsSheetIdx)}</Footer>
                 </article>
             )}
         </>
@@ -647,11 +796,13 @@ function RoleGroup({
     title,
     rows,
     termProjects,
+    projects = [],
     showHeldRoles = false,
 }: {
     title?: string;
     rows: RoleRow[];
     termProjects: number;
+    projects?: MetricProject[];
     showHeldRoles?: boolean;
 }) {
     if (rows.length === 0) return null;
@@ -660,41 +811,65 @@ function RoleGroup({
         <section>
             {title && <SectionTitle keepWithNext>{title}</SectionTitle>}
             <ul className={title ? 'mt-3 space-y-2.5' : 'space-y-2.5'}>
-                {rows.map(({ member, credit, held }) => (
-                    <li key={member.id} className="report-row grid grid-cols-[1fr_auto] items-center gap-x-4">
-                        <div className="min-w-0">
-                            <p className="truncate text-[9.5pt] leading-snug">
-                                {member.full_name}
-                                {showHeldRoles && held.length > 0 && (
-                                    <>
-                                        <span className="text-gray-400"> · </span>
-                                        <span className="text-gray-600">{held.join(' & ')}</span>
-                                    </>
-                                )}
-                            </p>
-                            <p className="truncate text-[7.5pt] leading-snug text-gray-500">
-                                {credit.completedVideos} videos ·{' '}
-                                {formatMinutes(credit.minutesCompleted)} ·{' '}
-                                {credit.faculties.length}{' '}
-                                {credit.faculties.length === 1 ? 'faculty' : 'faculties'}
-                            </p>
-                        </div>
-                        <div className="flex items-center gap-2.5">
-                            <div className="h-3 w-[46mm] overflow-hidden rounded-sm bg-gray-100">
-                                <div
-                                    style={{
-                                        width: `${(credit.projects.length / Math.max(1, termProjects)) * 100}%`,
-                                        height: '100%',
-                                        background: DONE_COLOUR,
-                                    }}
-                                />
+                {rows.map(({ member, credit, held }) => {
+                    const deliv =
+                        projects.length > 0 ? deliverableCredit(projects, member.id) : null;
+                    const showDeliverableLine =
+                        deliv != null &&
+                        deliv.total > 0 &&
+                        credit.completedVideos === 0 &&
+                        credit.videosInProduction === 0;
+
+                    return (
+                        <li key={member.id} className="report-row grid grid-cols-[1fr_auto] items-center gap-x-4">
+                            <div className="min-w-0">
+                                <p className="truncate text-[9.5pt] leading-snug">
+                                    {member.full_name}
+                                    {showHeldRoles && held.length > 0 && (
+                                        <>
+                                            <span className="text-gray-400"> · </span>
+                                            <span className="text-gray-600">{held.join(' & ')}</span>
+                                        </>
+                                    )}
+                                </p>
+                                <p className="truncate text-[7.5pt] leading-snug text-gray-500">
+                                    {showDeliverableLine ? (
+                                        <>
+                                            {deliv.completed}/{deliv.total} deliverables done ·{' '}
+                                            {credit.faculties.length}{' '}
+                                            {credit.faculties.length === 1 ? 'unit / faculty' : 'units & faculties'}
+                                        </>
+                                    ) : (
+                                        <>
+                                            {credit.completedVideos} videos ·{' '}
+                                            {formatMinutes(credit.minutesCompleted)}
+                                            {deliv && deliv.total > 0
+                                                ? ` · ${deliv.completed}/${deliv.total} deliverables`
+                                                : ''}
+                                            {' · '}
+                                            {credit.faculties.length}{' '}
+                                            {credit.faculties.length === 1 ? 'faculty' : 'faculties'}
+                                        </>
+                                    )}
+                                </p>
                             </div>
-                            <span className="w-14 text-right text-[8.5pt] font-semibold tabular-nums">
-                                {credit.projects.length}/{termProjects}
-                            </span>
-                        </div>
-                    </li>
-                ))}
+                            <div className="flex items-center gap-2.5">
+                                <div className="h-3 w-[46mm] overflow-hidden rounded-sm bg-gray-100">
+                                    <div
+                                        style={{
+                                            width: `${(credit.projects.length / Math.max(1, termProjects)) * 100}%`,
+                                            height: '100%',
+                                            background: DONE_COLOUR,
+                                        }}
+                                    />
+                                </div>
+                                <span className="w-14 text-right text-[8.5pt] font-semibold tabular-nums">
+                                    {credit.projects.length}/{termProjects}
+                                </span>
+                            </div>
+                        </li>
+                    );
+                })}
             </ul>
         </section>
     );

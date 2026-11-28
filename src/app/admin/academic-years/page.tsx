@@ -124,10 +124,6 @@ export default async function AcademicYearsPage() {
                 <h1 className={`mt-2 ${TYPE.pageTitle}`}>
                     Academic Years &amp; Terms
                 </h1>
-                <p className={`mt-1 ${TYPE.pageSubtitle}`}>
-                    Terms are created inside the year they belong to, and the active year is what the
-                    dashboard, analytics and workload report on by default.
-                </p>
             </div>
 
             <div className="rounded-2xl border border-slate-300/80 bg-white p-6 shadow-sm space-y-8">

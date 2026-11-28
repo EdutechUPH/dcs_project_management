@@ -42,7 +42,7 @@ export const NAV_ITEMS: NavItem[] = [
   // than a tab inside it: analytics is for exploring, this produces a document every
   // member needs their own copy of.
   { title: 'Reports', href: '/reports', icon: FileText, group: 'insights' },
-  { title: 'Quality Standard', href: '/quality', icon: ClipboardCheck, group: 'system' },
+  { title: 'Quality & Peer Review', href: '/quality', icon: ClipboardCheck, group: 'system' },
   { title: 'Admin', href: '/admin', icon: Settings, group: 'system' },
 ];
 

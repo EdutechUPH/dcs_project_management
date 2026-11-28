@@ -4,7 +4,6 @@
 import { useMemo, useState } from 'react';
 import Link from 'next/link';
 import {
-  AlertCircle,
   ArrowUpRight,
   Calendar,
   CheckCircle2,
@@ -14,7 +13,6 @@ import {
   FileBarChart2,
   Film,
   Search,
-  Sparkles,
   Users,
   X,
 } from 'lucide-react';
@@ -85,7 +83,12 @@ export type WorkloadMember = {
   projects: WorkloadProjectItem[];
 };
 
-type RoleFilter = 'all' | 'Digital Content Specialist' | 'Instructional Designer' | 'Admin';
+type RoleFilter =
+  | 'all'
+  | 'video_editors'
+  | 'dcs_specialists'
+  | 'Instructional Designer'
+  | 'Admin';
 type SortMode = 'lightest' | 'heaviest' | 'alpha';
 
 function getInitials(name: string) {
@@ -108,7 +111,6 @@ export default function WorkloadList({
   isAdmin?: boolean;
 }) {
   const [roleFilter, setRoleFilter] = useState<RoleFilter>('all');
-  const [availableOnly, setAvailableOnly] = useState(false);
   const [sortMode, setSortMode] = useState<SortMode>('lightest');
   const [query, setQuery] = useState('');
   const [expandedKeys, setExpandedKeys] = useState<Set<string>>(() => new Set());
@@ -126,9 +128,16 @@ export default function WorkloadList({
     () => [
       { id: 'all', label: 'All Staff', count: members.length },
       {
-        id: 'Digital Content Specialist',
-        label: 'DCS',
-        count: members.filter(m => m.role === 'Digital Content Specialist').length,
+        id: 'video_editors',
+        label: 'Video Editors',
+        count: members.filter(m => m.isVideoEditor).length,
+      },
+      {
+        id: 'dcs_specialists',
+        label: 'Sound & Design',
+        count: members.filter(
+          m => m.role === 'Digital Content Specialist' && !m.isVideoEditor,
+        ).length,
       },
       {
         id: 'Instructional Designer',
@@ -147,8 +156,19 @@ export default function WorkloadList({
   const filteredAndSorted = useMemo(() => {
     const q = query.trim().toLowerCase();
     const list = members.filter(m => {
-      if (roleFilter !== 'all' && m.role !== roleFilter) return false;
-      if (availableOnly && (!m.isVideoEditor || m.loadTier !== 'available')) return false;
+      if (roleFilter === 'video_editors' && !m.isVideoEditor) return false;
+      if (
+        roleFilter === 'dcs_specialists' &&
+        !(m.role === 'Digital Content Specialist' && !m.isVideoEditor)
+      ) {
+        return false;
+      }
+      if (
+        (roleFilter === 'Instructional Designer' || roleFilter === 'Admin') &&
+        m.role !== roleFilter
+      ) {
+        return false;
+      }
       if (!q) return true;
       if (m.fullName.toLowerCase().includes(q)) return true;
       if (m.defaultSpecialty?.toLowerCase().includes(q)) return true;
@@ -174,16 +194,19 @@ export default function WorkloadList({
       }
       return a.fullName.localeCompare(b.fullName);
     });
-  }, [members, roleFilter, availableOnly, query, sortMode]);
+  }, [members, roleFilter, query, sortMode]);
 
   const sections = useMemo(() => {
-    if (roleFilter !== 'all') {
-      return [{ label: roleFilter === 'Admin' ? 'Admins' : `${roleFilter}s`, items: filteredAndSorted }];
-    }
     const groups = [
       {
-        label: 'Digital Content Specialists',
-        items: filteredAndSorted.filter(m => m.role === 'Digital Content Specialist'),
+        label: 'Video Editors',
+        items: filteredAndSorted.filter(m => m.isVideoEditor),
+      },
+      {
+        label: 'Sound & Design Specialists',
+        items: filteredAndSorted.filter(
+          m => m.role === 'Digital Content Specialist' && !m.isVideoEditor,
+        ),
       },
       {
         label: 'Instructional Designers',
@@ -197,38 +220,7 @@ export default function WorkloadList({
       },
     ];
     return groups.filter(g => g.items.length > 0);
-  }, [filteredAndSorted, roleFilter]);
-
-  const tierPill = (member: WorkloadMember) => {
-    if (member.loadTier === 'available') {
-      if (!member.isVideoEditor) {
-        return (
-          <span className="inline-flex items-center rounded-full border border-slate-200 bg-slate-100 px-2.5 py-0.5 text-[11px] font-semibold text-slate-600">
-            0 Ongoing
-          </span>
-        );
-      }
-      return (
-        <span className="inline-flex items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-700">
-          <CheckCircle2 className="h-3 w-3" />
-          Available
-        </span>
-      );
-    }
-    if (member.loadTier === 'heavy') {
-      return (
-        <span className="inline-flex items-center gap-1 rounded-full border border-amber-300 bg-amber-50 px-2.5 py-0.5 text-[11px] font-semibold text-amber-800">
-          <AlertCircle className="h-3 w-3" />
-          Heavy Load
-        </span>
-      );
-    }
-    return (
-      <span className="inline-flex items-center rounded-full border border-[var(--brand-border)] bg-[var(--brand-soft)] px-2.5 py-0.5 text-[11px] font-semibold text-[color:var(--brand-ink)]">
-        Active
-      </span>
-    );
-  };
+  }, [filteredAndSorted]);
 
   return (
     <div className="space-y-6">
@@ -261,21 +253,6 @@ export default function WorkloadList({
               </button>
             );
           })}
-
-          <button
-            type="button"
-            onClick={() => setAvailableOnly(prev => !prev)}
-            aria-pressed={availableOnly}
-            className={cn(
-              'inline-flex cursor-pointer items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-semibold transition-all',
-              availableOnly
-                ? 'border-emerald-500 bg-emerald-50 text-emerald-800 shadow-2xs'
-                : 'border-slate-200 bg-white text-slate-600 hover:border-emerald-300 hover:text-emerald-700',
-            )}
-          >
-            <CheckCircle2 className="h-3.5 w-3.5" />
-            Available editors
-          </button>
         </div>
 
         <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center">
@@ -338,15 +315,29 @@ export default function WorkloadList({
               </div>
 
               <div className="grid grid-cols-1 gap-5 md:grid-cols-2 xl:grid-cols-3">
-                {section.items.map(member => {
-                  const theme = roleTheme(member.role);
-                  return (
+                {(() => {
+                  const sectionMaxRemaining = Math.max(
+                    1,
+                    ...section.items.map(m =>
+                      m.isVideoEditor ? m.editorRemainingVideos : m.supportRemainingVideos,
+                    ),
+                  );
+                  return section.items.map(member => {
+                    const theme = roleTheme(member.role);
+                    const displayedRemaining = member.isVideoEditor
+                      ? member.editorRemainingVideos
+                      : member.supportRemainingVideos;
+                    const loadBarPct =
+                      displayedRemaining > 0
+                        ? Math.max(6, Math.round((displayedRemaining / sectionMaxRemaining) * 100))
+                        : 0;
+                    return (
                     <article
                       key={member.id}
                       className="flex flex-col overflow-hidden rounded-2xl border border-slate-300/80 bg-white shadow-sm transition-shadow hover:shadow-md"
                     >
                       {/* Person Header */}
-                      <div className="flex items-start justify-between gap-3 border-b border-slate-200/80 bg-slate-50/75 px-5 py-4">
+                      <div className="flex h-[76px] items-center justify-between gap-3 border-b border-slate-200 bg-slate-100/90 px-5">
                         <div className="flex min-w-0 items-center gap-3">
                           <span
                             className={cn(
@@ -357,41 +348,36 @@ export default function WorkloadList({
                             {getInitials(member.fullName)}
                           </span>
                           <div className="min-w-0">
-                            <h3 className="truncate text-[15px] font-semibold text-slate-900">
+                            <h3 className="truncate text-[15px] font-semibold leading-snug text-slate-900">
                               {member.fullName}
                             </h3>
-                            <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-xs text-slate-500">
-                              <span>{member.role}</span>
-                              {member.defaultSpecialty && (
-                                <span className="inline-flex items-center gap-0.5 rounded bg-slate-200/70 px-1.5 py-0.25 text-[10px] font-medium text-slate-700">
-                                  <Sparkles className="h-2.5 w-2.5" />
-                                  {member.defaultSpecialty}
-                                </span>
-                              )}
-                            </div>
+                            <p className="mt-0.5 truncate text-xs text-slate-600">
+                              {member.defaultSpecialty
+                                ? member.defaultSpecialty
+                                : member.isVideoEditor
+                                  ? 'Video Editor'
+                                  : member.role}
+                            </p>
                           </div>
                         </div>
 
-                        <div className="flex shrink-0 flex-col items-end gap-1.5">
-                          {tierPill(member)}
-                          <div className="flex items-center gap-2.5 text-[11px] font-semibold text-slate-500">
-                            {isAdmin && (
-                              <Link
-                                href={`/my-projects?as=${member.id}`}
-                                className="inline-flex items-center gap-1 transition-colors hover:text-[color:var(--brand)]"
-                              >
-                                <Eye className="h-3 w-3" />
-                                Queue
-                              </Link>
-                            )}
+                        <div className="flex shrink-0 items-center gap-2.5 text-[11px] font-semibold text-slate-600">
+                          {isAdmin && (
                             <Link
-                              href={`/reports?member=${member.id}`}
+                              href={`/my-projects?as=${member.id}`}
                               className="inline-flex items-center gap-1 transition-colors hover:text-[color:var(--brand)]"
                             >
-                              <FileBarChart2 className="h-3 w-3" />
-                              Report
+                              <Eye className="h-3 w-3" />
+                              Projects
                             </Link>
-                          </div>
+                          )}
+                          <Link
+                            href={`/reports?member=${member.id}`}
+                            className="inline-flex items-center gap-1 transition-colors hover:text-[color:var(--brand)]"
+                          >
+                            <FileBarChart2 className="h-3 w-3" />
+                            Report
+                          </Link>
                         </div>
                       </div>
 
@@ -406,14 +392,25 @@ export default function WorkloadList({
                           </p>
                         </div>
                         <div className="px-3 py-2.5">
-                          <p className="text-base font-bold tabular-nums text-slate-900">
-                            {member.editorRemainingVideos > 0
-                              ? member.editorRemainingVideos
-                              : member.totalRemainingVideos}
+                          <p
+                            className={cn(
+                              'text-base font-bold tabular-nums',
+                              displayedRemaining === 0 ? 'text-emerald-700' : 'text-slate-900',
+                            )}
+                          >
+                            {displayedRemaining}
                           </p>
                           <p className="text-[11px] font-medium text-slate-500">
-                            {member.editorRemainingVideos > 0 ? 'Editing left' : 'Videos left'}
+                            Videos left
                           </p>
+                          <div className="mx-auto mt-1.5 h-1 w-14 overflow-hidden rounded-full bg-slate-100">
+                            {loadBarPct > 0 && (
+                              <div
+                                className="h-full rounded-full bg-[var(--brand)]"
+                                style={{ width: `${loadBarPct}%` }}
+                              />
+                            )}
+                          </div>
                         </div>
                         <div className="px-3 py-2.5">
                           <p
@@ -654,8 +651,9 @@ export default function WorkloadList({
                         )}
                       </div>
                     </article>
-                  );
-                })}
+                    );
+                  });
+                })()}
               </div>
             </section>
           ))}

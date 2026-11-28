@@ -15,9 +15,17 @@ import {
     editorCredit,
     filterProjectsByActivityPeriod,
     type MetricProject,
+    type RevisionLogSample,
 } from '@/lib/reports/metrics';
+import {
+    filterPeerReviewResultsForReport,
+    summarizePeerReviewsForEditor,
+    summarizeTeamPeerReviews,
+    type AnonymizedPeerReviewResult,
+} from '@/lib/peer-review';
 import MemberReport, { type ReportMember, type TeamTotals } from './MemberReport';
 import TeamReport from './TeamReport';
+import { countMemberSheets, type ReportSectionVisibility } from './report-sections';
 import ReportControls from './ReportControls';
 import { PageHeader } from '@/components/PageHeader';
 import { FilterStatusProvider, StaleBanner, StaleContent } from '@/components/insight/FilterStatus';
@@ -40,6 +48,18 @@ export default async function ReportsPage({
     // multi-term carry-over work delivered or approved during the selected period is always
     // credited fairly. Either view can switch to Course Term in one click.
     const scope: 'activity' | 'term' = resolved.scope === 'term' ? 'term' : 'activity';
+
+    const hiddenSet = new Set(
+        (resolved.hide ?? '')
+            .split(',')
+            .map(s => s.trim().toLowerCase())
+            .filter(Boolean),
+    );
+    const sections: ReportSectionVisibility = {
+        peerReview: !hiddenSet.has('peer'),
+        lecturerComments: !hiddenSet.has('comments'),
+        completeness: !hiddenSet.has('completeness'),
+    };
 
     const termParam = resolved.terms;
     const explicitTermIds = termParam !== undefined
@@ -65,7 +85,9 @@ export default async function ReportsPage({
         yearScope,
         projectsOrNull,
         approvalLogsRes,
+        revisionLogsRes,
         deliverablesRes,
+        peerReviewsRes,
     ] = await Promise.all([
         supabase.auth.getUser(),
         supabase.from('profiles').select('id, full_name, role').order('full_name'),
@@ -82,8 +104,16 @@ export default async function ReportsPage({
                 .eq('status_context', 'Approved')
             : Promise.resolve({ data: [] as { video_id: number; created_at: string | null }[] }),
         supabase
+            .from('video_feedback_log')
+            .select('video_id, author_type, visibility')
+            .eq('status_context', 'Revision Requested'),
+        supabase
             .from('project_deliverables')
             .select('id, project_id, title, deliverable_type, assignee_id, status, due_date, delivered_at, completed_at'),
+        supabase.rpc('get_peer_review_results', {
+            p_cycle_id: null,
+            p_include_open: false,
+        }),
     ]);
 
     if (!user) redirect('/login');
@@ -218,17 +248,48 @@ export default async function ReportsPage({
     });
     const termNames = selectedTerms.map(t => t.name);
 
-    const hasTeamFeedbackComments = collectFeedbackComments(projects).some(
-        e => Boolean(e.improvementAspects || e.overallComments || e.needsImprovement),
-    );
+    const revisionLogs: RevisionLogSample[] =
+        !revisionLogsRes.error && Array.isArray(revisionLogsRes.data)
+            ? (revisionLogsRes.data as RevisionLogSample[])
+            : [];
+
+    const rawPeerReviewRows: AnonymizedPeerReviewResult[] =
+        !peerReviewsRes.error && Array.isArray(peerReviewsRes.data)
+            ? (peerReviewsRes.data as AnonymizedPeerReviewResult[])
+            : [];
+    const scopedPeerReviews = filterPeerReviewResultsForReport(rawPeerReviewRows, {
+        scope,
+        activityFrom,
+        activityTo,
+        selectedTermIds,
+    });
+    const isAdmin = (profiles ?? []).some(p => p.id === user.id && p.role === 'Admin');
+    const teamPeerReview = isAdmin ? summarizeTeamPeerReviews(scopedPeerReviews) : null;
+
+    const hasTeamFeedbackComments =
+        sections.lecturerComments &&
+        collectFeedbackComments(projects).some(
+            e => Boolean(e.improvementAspects || e.overallComments || e.needsImprovement),
+        );
     const sheetCount =
         view === 'team'
             ? projects.length > 0
-                ? hasTeamFeedbackComments
-                    ? 4
-                    : 3
+                ? 3 + (sections.completeness ? 1 : 0) + (hasTeamFeedbackComments ? 1 : 0)
                 : 0
-            : shown.length;
+            : shown.reduce(
+                (sum, member) =>
+                    sum +
+                    countMemberSheets({
+                        member,
+                        projects,
+                        peerReviewSummary: summarizePeerReviewsForEditor(
+                            scopedPeerReviews,
+                            member.id,
+                        ),
+                        sections,
+                    }),
+                0,
+            );
 
     return (
         <FilterStatusProvider>
@@ -237,7 +298,6 @@ export default async function ReportsPage({
 
             <PageHeader
                 title="Reports"
-                description="Printable A4 team summaries and individual contributor sheets ready to save as PDF."
                 maxWidth="5xl"
             />
 
@@ -259,6 +319,7 @@ export default async function ReportsPage({
                         members={members}
                         selectedMemberId={selectedMemberId}
                         sheetCount={sheetCount}
+                        sections={sections}
                     />
                 </div>
             </div>
@@ -281,6 +342,9 @@ export default async function ReportsPage({
                                 termNames={termNames}
                                 periodLabel={periodLabel}
                                 generatedAt={generatedAt}
+                                revisionLogs={revisionLogs}
+                                teamPeerReview={teamPeerReview}
+                                sections={sections}
                             />
                         )
                     ) : shown.length === 0 ? (
@@ -300,6 +364,12 @@ export default async function ReportsPage({
                                 periodLabel={periodLabel}
                                 generatedAt={generatedAt}
                                 team={team}
+                                peerReviewSummary={summarizePeerReviewsForEditor(
+                                    scopedPeerReviews,
+                                    member.id,
+                                )}
+                                revisionLogs={revisionLogs}
+                                sections={sections}
                             />
                         ))
                     )}

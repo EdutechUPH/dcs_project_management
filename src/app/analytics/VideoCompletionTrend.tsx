@@ -48,7 +48,6 @@ export default function VideoCompletionTrend({ data, title, excludedCount = 0 }:
     return (
         <ChartCard
             title={title}
-            description="Completed videos per week."
             titleNote="Each finished video is dated by the lecturer's approval — the only per-video completion timestamp the system records. Videos with no approval logged are excluded rather than dated by proxy."
             coverage={
                 excludedCount > 0

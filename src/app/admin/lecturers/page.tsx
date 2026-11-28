@@ -75,10 +75,6 @@ export default async function LecturersPage() {
           Back to Admin
         </Link>
         <h1 className={`mt-2 ${TYPE.pageTitle}`}>Lecturers &amp; Contacts</h1>
-        <p className={`mt-1 ${TYPE.pageSubtitle}`}>
-          Unified directory of faculty lecturers and university unit contacts. One person can
-          belong to both faculties and UPH units.
-        </p>
       </div>
 
       <AddLecturerForm />

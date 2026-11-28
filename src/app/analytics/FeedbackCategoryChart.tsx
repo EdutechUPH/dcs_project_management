@@ -35,7 +35,7 @@ export default function FeedbackCategoryChart({ data, title, responses }: ChartP
 
     if (scored.length === 0) {
         return (
-            <ChartCard title={title} description="Average lecturer rating per category, out of 5.">
+            <ChartCard title={title}>
                 <EmptyState icon={<MessageSquareQuote className="h-8 w-8" />} title="No feedback submitted yet">
                     Category averages appear once lecturers start returning the completed-project form.
                 </EmptyState>
@@ -48,7 +48,6 @@ export default function FeedbackCategoryChart({ data, title, responses }: ChartP
     return (
         <ChartCard
             title={title}
-            description="Average lecturer rating per category, out of 5."
             // Strongest and weakest are the longest and shortest bars; the reader can see
             // them. What is kept is the dashed line's meaning, which the chart cannot say.
             titleNote={`The form is project-level, submitted once when a whole project is done. The dashed line is the overall mean across categories — a category below it is where the next improvement is worth the most.`}

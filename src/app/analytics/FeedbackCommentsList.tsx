@@ -67,10 +67,7 @@ export default function FeedbackCommentsList({
 
   if (entries.length === 0) {
     return (
-      <ChartCard
-        title="Lecturer comments & suggestions"
-        description="Qualitative feedback submitted on the post-project survey."
-      >
+      <ChartCard title="Lecturer comments & suggestions">
         <EmptyState icon={<MessageSquareQuote className="h-8 w-8" />} title="No feedback forms in this selection">
           Once lecturers submit the post-project feedback form, their comments and improvement notes appear here.
         </EmptyState>
@@ -81,7 +78,6 @@ export default function FeedbackCommentsList({
   return (
     <ChartCard
       title="Lecturer comments & suggestions"
-      description="Qualitative notes and improvement suggestions from each submitted feedback form."
       titleNote="Feedback is submitted once per finished project. Placeholder entries like '-' are hidden from the comments filter."
       coverage={{
         label: `${withCommentsCount} of ${entries.length} left written comments`,

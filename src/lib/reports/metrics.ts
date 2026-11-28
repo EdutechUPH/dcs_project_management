@@ -20,7 +20,7 @@
 
 import { endOfDay, parseISO } from 'date-fns';
 import { deadlineFor } from '@/lib/dates';
-import { normalizeCategory, type ProjectCategory } from '@/lib/project-categories';
+import { isVideoAi, normalizeCategory, type ProjectCategory } from '@/lib/project-categories';
 
 // ---------------------------------------------------------------------------
 // Row shapes — the minimum each calculation needs, so callers can select narrowly
@@ -309,6 +309,10 @@ export function summarisePunctuality(
 
 export interface EditorCredit {
     completedVideos: number;
+    /** Completed studio/regular videos (`!isVideoAi`). */
+    studioCompletedVideos: number;
+    /** Completed AI-produced videos (`isVideoAi`). */
+    aiCompletedVideos: number;
     /** Handed over to lecturer (`Review`), awaiting final sign-off — separate from completed (§15). */
     deliveredAwaitingApproval: number;
     /** Recorded runtime of videos currently sitting in `Review`. */
@@ -367,6 +371,8 @@ export function editorCredit(projects: MetricProject[], profileId: string): Edit
     }
 
     const completed = pairs.filter(p => isVideoCompleted(p.video));
+    const aiCompletedVideos = completed.filter(p => isVideoAi(p.video, p.project.work_scope)).length;
+    const studioCompletedVideos = completed.length - aiCompletedVideos;
     const delivered = pairs.filter(p => isVideoDelivered(p.video));
     const awaitingApproval = pairs.filter(
         p => isVideoAwaitingApproval(p.video) && isVideoInProduction(p.video, p.project),
@@ -379,6 +385,8 @@ export function editorCredit(projects: MetricProject[], profileId: string): Edit
 
     return {
         completedVideos: completed.length,
+        studioCompletedVideos,
+        aiCompletedVideos,
         deliveredAwaitingApproval,
         deliveredAwaitingApprovalMinutes,
         videosInProduction: pairs.filter(p => isVideoInProduction(p.video, p.project)).length,
@@ -507,6 +515,127 @@ export function deliverableCredit(projects: MetricProject[], profileId: string):
         total: completed + inReview + inProgress,
         byType: [...typeMap.values()].sort((a, b) => b.total - a.total),
         projects: projRows.sort((a, b) => b.total - a.total),
+    };
+}
+
+/**
+ * Team-wide non-video deliverables summary across a set of projects (Graphic Design,
+ * slide decks, event photography, copy). Kept strictly separate from video runtime (§16).
+ */
+export function teamDeliverableSummary(projects: MetricProject[]): DeliverableCredit {
+    let completed = 0;
+    let inReview = 0;
+    let inProgress = 0;
+    const typeMap = new Map<string, { type: string; completed: number; total: number }>();
+    const projRows: { project: MetricProject; completed: number; total: number }[] = [];
+
+    for (const project of projects) {
+        const items = project.project_deliverables ?? [];
+        if (items.length === 0) continue;
+
+        let pDone = 0;
+        for (const item of items) {
+            const type = item.deliverable_type?.trim() || 'Other';
+            const tRow = typeMap.get(type) ?? { type, completed: 0, total: 0 };
+            tRow.total++;
+            if (item.status === 'Done') {
+                completed++;
+                pDone++;
+                tRow.completed++;
+            } else if (item.status === 'Review') {
+                inReview++;
+            } else if (!isProjectParked(project)) {
+                inProgress++;
+            }
+            typeMap.set(type, tRow);
+        }
+
+        projRows.push({ project, completed: pDone, total: items.length });
+    }
+
+    return {
+        completed,
+        inReview,
+        inProgress,
+        total: completed + inReview + inProgress,
+        byType: [...typeMap.values()].sort((a, b) => b.total - a.total),
+        projects: projRows.sort((a, b) => b.total - a.total),
+    };
+}
+
+// ---------------------------------------------------------------------------
+// Revisions & First-Pass Approval (§11 — anchors rate to external revisions)
+// ---------------------------------------------------------------------------
+
+export interface RevisionLogSample {
+    video_id: number;
+    author_type?: string | null;
+    visibility?: string | null;
+}
+
+export interface RevisionQualitySummary {
+    /** Completed videos in the population. */
+    completedVideos: number;
+    /** Completed videos approved without any external Lecturer/Requester revision. */
+    firstPassCompleted: number;
+    /** Percentage 0–100 of completed videos approved on first pass externally (null if 0 completed). */
+    firstPassRate: number | null;
+    /** Total external Lecturer/Requester revision requests across all videos in scope. */
+    externalRounds: number;
+    /** Distinct videos that needed at least one external revision. */
+    videosWithExternalRevision: number;
+    /** Total internal Instructional Designer / Admin QC revision rounds. */
+    internalRounds: number;
+}
+
+export function summariseRevisions(
+    videos: readonly MetricVideo[],
+    revisionLogs: readonly RevisionLogSample[],
+): RevisionQualitySummary {
+    const allIds = new Set<number>();
+    const completedIds = new Set<number>();
+
+    for (const v of videos) {
+        if (v.id == null) continue;
+        allIds.add(v.id);
+        if (isVideoCompleted(v)) completedIds.add(v.id);
+    }
+
+    let externalRounds = 0;
+    let internalRounds = 0;
+    const extRevisedIds = new Set<number>();
+
+    for (const log of revisionLogs) {
+        if (!allIds.has(log.video_id)) continue;
+        const isInternal =
+            log.visibility === 'internal' ||
+            log.author_type === 'id' ||
+            log.author_type === 'admin';
+        if (isInternal) {
+            internalRounds++;
+        } else {
+            externalRounds++;
+            extRevisedIds.add(log.video_id);
+        }
+    }
+
+    let revisedCompleted = 0;
+    for (const id of completedIds) {
+        if (extRevisedIds.has(id)) revisedCompleted++;
+    }
+
+    const completedVideos = completedIds.size;
+    const firstPassCompleted = Math.max(0, completedVideos - revisedCompleted);
+    const firstPassRate =
+        completedVideos > 0 ? (firstPassCompleted / completedVideos) * 100 : null;
+
+    return {
+        completedVideos,
+        firstPassCompleted,
+        firstPassRate,
+        externalRounds,
+        videosWithExternalRevision: extRevisedIds.size,
+        internalRounds,
     };
 }
 

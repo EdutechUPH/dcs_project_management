@@ -443,11 +443,6 @@ export default async function MyProjectsPage({
             </span>
           ) : undefined
         }
-        description={
-          viewingOther
-            ? `Personal workspace queue for ${targetProfile.full_name} (including per-video editor assignments).`
-            : 'Your assigned projects, per-video edits, pending revisions, and upcoming deadlines.'
-        }
         actions={
           <>
             {yearScope.years.length > 0 && (

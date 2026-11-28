@@ -42,7 +42,7 @@ export default function DeadlineRisk({ buckets, atRisk }: Props) {
 
     if (total === 0) {
         return (
-            <ChartCard title="Deadline risk" description="Unfinished videos by how close their deadline is.">
+            <ChartCard title="Deadline risk">
                 <EmptyState icon={<ShieldCheck className="h-8 w-8" />} title="Nothing in production">
                     Every video in scope is finished, or sits in a Pending or Cancelled project.
                 </EmptyState>
@@ -53,7 +53,6 @@ export default function DeadlineRisk({ buckets, atRisk }: Props) {
     return (
         <ChartCard
             title="Deadline risk"
-            description="Unfinished videos by how close their deadline is."
             titleNote="The deadline is the video's own due date where one is set, otherwise the project's — the same rule the on-time table uses, so the two cards can never disagree. A video counts as overdue while it is unfinished and its deadline has passed, regardless of who is holding it up."
             aside={
                 <div className="text-right">

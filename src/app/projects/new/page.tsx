@@ -174,9 +174,6 @@ export default async function NewProjectPage() {
           <div className="mt-3 flex flex-wrap items-end justify-between gap-4">
             <div>
               <h1 className={TYPE.pageTitle}>New Project Request</h1>
-              <p className={`mt-1.5 ${TYPE.pageSubtitle}`}>
-                Choose the project category and services, list videos if applicable, and assign team members.
-              </p>
             </div>
             {yearScope.active && (
               <span className="inline-flex items-center gap-2 rounded-full border border-[var(--brand-border)] bg-[var(--brand-soft)] px-3.5 py-1.5 text-sm font-semibold text-[color:var(--brand-ink)] shadow-2xs">
