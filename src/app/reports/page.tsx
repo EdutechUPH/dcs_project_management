@@ -10,6 +10,7 @@ import { redirect } from 'next/navigation';
 import { format, parseISO } from 'date-fns';
 import { createClient } from '@/lib/supabase/server';
 import { academicYearDateBounds, getYearScope } from '@/lib/academic-year';
+import { normalizeCategory } from '@/lib/project-categories';
 import {
     collectFeedbackComments,
     editorCredit,
@@ -56,6 +57,7 @@ export default async function ReportsPage({
             .filter(Boolean),
     );
     const sections: ReportSectionVisibility = {
+        otherProductions: !hiddenSet.has('other'),
         peerReview: !hiddenSet.has('peer'),
         lecturerComments: !hiddenSet.has('comments'),
         completeness: !hiddenSet.has('completeness'),
@@ -266,6 +268,9 @@ export default async function ReportsPage({
     const isAdmin = (profiles ?? []).some(p => p.id === user.id && p.role === 'Admin');
     const teamPeerReview = isAdmin ? summarizeTeamPeerReviews(scopedPeerReviews) : null;
 
+    const hasTeamOtherProductionsSheet =
+        sections.otherProductions &&
+        projects.some(p => normalizeCategory(p.project_category) !== 'Course Video');
     const hasTeamFeedbackComments =
         sections.lecturerComments &&
         collectFeedbackComments(projects).some(
@@ -274,7 +279,10 @@ export default async function ReportsPage({
     const sheetCount =
         view === 'team'
             ? projects.length > 0
-                ? 3 + (sections.completeness ? 1 : 0) + (hasTeamFeedbackComments ? 1 : 0)
+                ? 3 +
+                    (hasTeamOtherProductionsSheet ? 1 : 0) +
+                    (sections.completeness ? 1 : 0) +
+                    (hasTeamFeedbackComments ? 1 : 0)
                 : 0
             : shown.reduce(
                 (sum, member) =>
@@ -293,7 +301,7 @@ export default async function ReportsPage({
 
     return (
         <FilterStatusProvider>
-        <div className="min-h-screen bg-[#f6f8fb] print:min-h-0 print:bg-white">
+        <div className="min-h-screen bg-[#edf1f7] print:min-h-0 print:bg-white">
             <StaleBanner top="top-20" />
 
             <PageHeader

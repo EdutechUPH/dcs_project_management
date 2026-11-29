@@ -265,6 +265,8 @@
     margin: 0 !important;
     padding: 0 !important;
     box-shadow: none !important;
+    print-color-adjust: exact;
+    -webkit-print-color-adjust: exact;
   }
 
   /* Each sheet after the first starts on a new page. Applied to the element

@@ -23,7 +23,12 @@ import {
     type MetricVideo,
     type RevisionLogSample,
 } from '@/lib/reports/metrics';
-import { normalizeCategory } from '@/lib/project-categories';
+import {
+    PROJECT_CATEGORY_VALUES,
+    getCategoryConfig,
+    normalizeCategory,
+    type ProjectCategory,
+} from '@/lib/project-categories';
 import { roleTheme } from '@/lib/roles';
 import { formatMinutes } from '@/components/insight/tokens';
 import type { EditorPeerReviewSummary } from '@/lib/peer-review';
@@ -98,6 +103,49 @@ const ROLE_RATINGS: Record<string, string[]> = {
 
 const SHEET_CLASS =
     'report-page flex flex-col p-[13mm] text-[10pt] text-gray-900 shadow-lg print:shadow-none';
+
+const CATEGORY_ORDER = new Map<ProjectCategory, number>(
+    PROJECT_CATEGORY_VALUES.map((cat, idx) => [cat, idx]),
+);
+
+function sortProjectsByCategory(projects: MetricProject[]): MetricProject[] {
+    return [...projects].sort(
+        (a, b) =>
+            (CATEGORY_ORDER.get(normalizeCategory(a.project_category)) ?? 99) -
+                (CATEGORY_ORDER.get(normalizeCategory(b.project_category)) ?? 99) ||
+            Number(isProjectCompleted(b)) - Number(isProjectCompleted(a)) ||
+            (a.course_name ?? '').localeCompare(b.course_name ?? ''),
+    );
+}
+
+/** Group an editor's project bars in canonical category order (Course Video first, then others). */
+function groupEditorProjectsByCategory(
+    rows: {
+        project: MetricProject;
+        completed: number;
+        inProduction: number;
+        total: number;
+    }[],
+) {
+    const map = new Map<
+        ProjectCategory,
+        {
+            category: ProjectCategory;
+            completed: number;
+            rows: typeof rows;
+        }
+    >();
+    for (const row of rows) {
+        const cat = normalizeCategory(row.project.project_category);
+        const bucket = map.get(cat) ?? { category: cat, completed: 0, rows: [] };
+        bucket.completed += row.completed;
+        bucket.rows.push(row);
+        map.set(cat, bucket);
+    }
+    return [...map.values()].sort(
+        (a, b) => (CATEGORY_ORDER.get(a.category) ?? 99) - (CATEGORY_ORDER.get(b.category) ?? 99),
+    );
+}
 
 export default function MemberReport({
     member,
@@ -304,16 +352,91 @@ export default function MemberReport({
                                 )}
 
                                 <section>
-                                    <SectionTitle keepWithNext>Videos per project</SectionTitle>
-                                    <ProjectBars
-                                        showTermTag={scope === 'activity'}
-                                        rows={editor.projects.map(r => ({
+                                    {(() => {
+                                        const barRows = editor.projects.map(r => ({
                                             project: r.project,
                                             completed: r.completed,
                                             inProduction: r.inProduction,
                                             total: r.credited,
-                                        }))}
-                                    />
+                                        }));
+                                        const grouped = groupEditorProjectsByCategory(barRows);
+                                        if (grouped.length <= 1) {
+                                            return (
+                                                <>
+                                                    <SectionTitle keepWithNext>Videos per project</SectionTitle>
+                                                    <ProjectBars
+                                                        showTermTag={scope === 'activity'}
+                                                        rows={barRows}
+                                                    />
+                                                </>
+                                            );
+                                        }
+                                        return (
+                                            <>
+                                                <div className="report-keep-with-next flex items-baseline justify-between gap-3">
+                                                    <SectionTitle keepWithNext>Videos per project</SectionTitle>
+                                                    <span className="text-[7.5pt] tabular-nums text-gray-500">
+                                                        {grouped.length} categories
+                                                    </span>
+                                                </div>
+                                                {/* Proportional category mix bar */}
+                                                <div className="mt-2 flex h-2 w-full gap-0.5 overflow-hidden rounded-full bg-gray-100">
+                                                    {grouped.map(group => {
+                                                        const cfg = getCategoryConfig(group.category);
+                                                        return (
+                                                            <div
+                                                                key={group.category}
+                                                                className={cfg.dotClass}
+                                                                style={{
+                                                                    width: `${(Math.max(1, group.completed) / Math.max(1, editor.completedVideos || grouped.length)) * 100}%`,
+                                                                }}
+                                                                title={`${group.category}: ${group.completed}`}
+                                                            />
+                                                        );
+                                                    })}
+                                                </div>
+                                                <div className="mt-1.5 flex flex-wrap gap-x-3.5 gap-y-1 text-[7.5pt] text-gray-600">
+                                                    {grouped.map(group => {
+                                                        const cfg = getCategoryConfig(group.category);
+                                                        return (
+                                                            <span key={group.category} className="inline-flex items-center gap-1.5 tabular-nums">
+                                                                <span aria-hidden className={`h-2 w-2 rounded-[2px] ${cfg.dotClass}`} />
+                                                                <span>{cfg.shortLabel}</span>
+                                                                <strong className="font-semibold text-gray-900">{group.completed}</strong>
+                                                            </span>
+                                                        );
+                                                    })}
+                                                </div>
+                                                <div className="mt-3.5 space-y-4">
+                                                    {grouped.map(group => {
+                                                        const cfg = getCategoryConfig(group.category);
+                                                        return (
+                                                            <div key={group.category}>
+                                                                <div className="report-keep-with-next flex items-baseline justify-between border-b border-gray-200 pb-1">
+                                                                    <span className="inline-flex items-center gap-1.5 text-[8pt] font-bold uppercase tracking-[0.08em] text-gray-800">
+                                                                        <span
+                                                                            aria-hidden
+                                                                            className={`h-2 w-2 rounded-full ${cfg.dotClass}`}
+                                                                        />
+                                                                        {group.category}
+                                                                    </span>
+                                                                    <span className="text-[7.5pt] tabular-nums text-gray-500">
+                                                                        {group.rows.length}{' '}
+                                                                        {group.rows.length === 1 ? 'project' : 'projects'} ·{' '}
+                                                                        {group.completed} completed
+                                                                    </span>
+                                                                </div>
+                                                                <ProjectBars
+                                                                    showTermTag={scope === 'activity'}
+                                                                    rows={group.rows}
+                                                                />
+                                                            </div>
+                                                        );
+                                                    })}
+                                                </div>
+                                            </>
+                                        );
+                                    })()}
                                 </section>
                             </>
                         ) : (
@@ -618,7 +741,7 @@ function CompactRoleCard({
                     />
                 ) : (
                     <ul className="space-y-1.5 text-[8.5pt]">
-                        {projectsOnRole.map(p => (
+                        {sortProjectsByCategory(projectsOnRole).map(p => (
                             <li
                                 key={p.id}
                                 className="report-row flex items-baseline justify-between gap-3 border-b border-gray-100 pb-1 last:border-b-0 last:pb-0"
@@ -731,7 +854,7 @@ function RoleSection({
                     />
                 ) : (
                     <ul className="mt-2.5 space-y-1.5 text-[8.5pt]">
-                        {projectsOnRole.map(p => (
+                        {sortProjectsByCategory(projectsOnRole).map(p => (
                             <li
                                 key={p.id}
                                 className="report-row flex items-baseline justify-between gap-3 border-b border-gray-100 pb-1"

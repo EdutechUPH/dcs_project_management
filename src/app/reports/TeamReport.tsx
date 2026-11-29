@@ -38,6 +38,7 @@ import {
     type RevisionLogSample,
 } from '@/lib/reports/metrics';
 import type { TeamPeerReviewSummary } from '@/lib/peer-review';
+import { getCategoryConfig, type ProjectCategory } from '@/lib/project-categories';
 import { roleTheme } from '@/lib/roles';
 import { formatMinutes } from '@/components/insight/tokens';
 import {
@@ -92,8 +93,159 @@ const BASE_SHEETS = [
     'How it was received',
 ] as const;
 
+const OTHER_PRODUCTIONS_SHEET_TITLE = 'Beyond course videos';
 const COMPLETENESS_SHEET_TITLE = 'Subtitles & record-keeping';
 const COMMENTS_SHEET_TITLE = 'Lecturer comments';
+
+/** Print-safe palette & subtle tints matching `parts.tsx` and the app's category system. */
+const CATEGORY_VISUAL: Record<
+    ProjectCategory,
+    { hex: string; softBg: string; border: string; track: string }
+> = {
+    'Course Video': {
+        hex: '#2a78d6',
+        softBg: 'bg-blue-50/35',
+        border: 'border-blue-200/80',
+        track: '#dbeafe',
+    },
+    'Video Chapel': {
+        hex: '#4f46e5',
+        softBg: 'bg-indigo-50/35',
+        border: 'border-indigo-200/80',
+        track: '#e0e7ff',
+    },
+    Podcast: {
+        hex: '#9333ea',
+        softBg: 'bg-purple-50/35',
+        border: 'border-purple-200/80',
+        track: '#f3e8ff',
+    },
+    Workshop: {
+        hex: '#0284c7',
+        softBg: 'bg-sky-50/35',
+        border: 'border-sky-200/80',
+        track: '#e0f2fe',
+    },
+    'Event Documentation': {
+        hex: '#475569',
+        softBg: 'bg-slate-50/75',
+        border: 'border-slate-200/90',
+        track: '#e2e8f0',
+    },
+    'Graphic Design': {
+        hex: '#7c3aed',
+        softBg: 'bg-violet-50/35',
+        border: 'border-violet-200/80',
+        track: '#ede9fe',
+    },
+    'Social Media': {
+        hex: '#0891b2',
+        softBg: 'bg-cyan-50/35',
+        border: 'border-cyan-200/80',
+        track: '#cffafe',
+    },
+    'Other DCS Projects': {
+        hex: '#0d9488',
+        softBg: 'bg-teal-50/35',
+        border: 'border-teal-200/80',
+        track: '#ccfbf1',
+    },
+};
+
+/** Compact inline SVG segmented donut chart — crisp on screen and vector-sharp in PDF. */
+function CategoryDonut({
+    slices,
+    total,
+    unitLabel,
+}: {
+    slices: { label: string; value: number; color: string }[];
+    total: number;
+    unitLabel: string;
+}) {
+    const size = 96;
+    const stroke = 11;
+    const r = (size - stroke) / 2;
+    const circumference = 2 * Math.PI * r;
+    const safeTotal = Math.max(1, total);
+    const gap = slices.length > 1 ? 2.5 : 0;
+
+    const segments = slices.reduce<
+        { label: string; color: string; dash: number; offset: number; acc: number }[]
+    >((list, slice) => {
+        const prevAcc = list.length > 0 ? list[list.length - 1].acc : 0;
+        const rawLen = (slice.value / safeTotal) * circumference;
+        const dash = Math.max(0, rawLen - gap);
+        list.push({
+            label: slice.label,
+            color: slice.color,
+            dash,
+            offset: -prevAcc,
+            acc: prevAcc + rawLen,
+        });
+        return list;
+    }, []);
+
+    return (
+        <div className="relative flex h-24 w-24 shrink-0 items-center justify-center">
+            <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} className="-rotate-90">
+                <circle
+                    cx={size / 2}
+                    cy={size / 2}
+                    r={r}
+                    fill="none"
+                    stroke="#f1f5f9"
+                    strokeWidth={stroke}
+                />
+                {segments.map(seg => (
+                    <circle
+                        key={seg.label}
+                        cx={size / 2}
+                        cy={size / 2}
+                        r={r}
+                        fill="none"
+                        stroke={seg.color}
+                        strokeWidth={stroke}
+                        strokeDasharray={`${seg.dash} ${circumference - seg.dash}`}
+                        strokeDashoffset={seg.offset}
+                    />
+                ))}
+            </svg>
+            <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center text-center">
+                <span className="text-[16pt] font-bold leading-none tracking-tight tabular-nums text-gray-900">
+                    {total}
+                </span>
+                <span className="mt-0.5 text-[6.5pt] font-semibold uppercase tracking-[0.08em] text-gray-400">
+                    {unitLabel}
+                </span>
+            </div>
+        </div>
+    );
+}
+
+/** Tiny inline SVG completion ring for category cards. */
+function CompletionRing({ pct, color, track }: { pct: number; color: string; track: string }) {
+    const size = 24;
+    const stroke = 3;
+    const r = (size - stroke) / 2;
+    const c = 2 * Math.PI * r;
+    const clamped = Math.min(100, Math.max(0, pct));
+    const dash = (clamped / 100) * c;
+    return (
+        <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} className="-rotate-90 shrink-0" aria-hidden>
+            <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke={track} strokeWidth={stroke} />
+            <circle
+                cx={size / 2}
+                cy={size / 2}
+                r={r}
+                fill="none"
+                stroke={color}
+                strokeWidth={stroke}
+                strokeLinecap="round"
+                strokeDasharray={`${dash} ${c - dash}`}
+            />
+        </svg>
+    );
+}
 
 export default function TeamReport({
     projects,
@@ -105,19 +257,32 @@ export default function TeamReport({
     teamPeerReview = null,
     sections = DEFAULT_REPORT_SECTIONS,
 }: Props) {
+    const categories = projectsByCategory(projects);
+    const otherCategories = categories.filter(c => c.category !== 'Course Video');
+    const otherProjectsCount = otherCategories.reduce((sum, c) => sum + c.projects, 0);
+
     const allFeedbackComments = collectFeedbackComments(projects);
     const qualitativeFeedback = allFeedbackComments.filter(
         e => Boolean(e.improvementAspects || e.overallComments || e.needsImprovement),
     );
+    const showOtherProductionsSheet =
+        sections.otherProductions && otherCategories.length > 0;
     const showCompletenessSheet = sections.completeness;
     const showCommentsSheet = sections.lecturerComments && qualitativeFeedback.length > 0;
     const sheetTitles: string[] = [
-        ...BASE_SHEETS,
+        BASE_SHEETS[0],
+        ...(showOtherProductionsSheet ? [OTHER_PRODUCTIONS_SHEET_TITLE] : []),
+        BASE_SHEETS[1],
+        BASE_SHEETS[2],
         ...(showCompletenessSheet ? [COMPLETENESS_SHEET_TITLE] : []),
         ...(showCommentsSheet ? [COMMENTS_SHEET_TITLE] : []),
     ];
-    const completenessSheetIdx = showCompletenessSheet ? 3 : -1;
-    const commentsSheetIdx = showCommentsSheet ? (showCompletenessSheet ? 4 : 3) : -1;
+    let nextSheetIdx = 1;
+    const otherSheetIdx = showOtherProductionsSheet ? nextSheetIdx++ : -1;
+    const contributorsSheetIdx = nextSheetIdx++;
+    const qualitySheetIdx = nextSheetIdx++;
+    const completenessSheetIdx = showCompletenessSheet ? nextSheetIdx++ : -1;
+    const commentsSheetIdx = showCommentsSheet ? nextSheetIdx++ : -1;
     const footer = (index: number) =>
         `Sheet ${index + 1} of ${sheetTitles.length} · ${sheetTitles[index]}`;
     // -----------------------------------------------------------------------
@@ -217,8 +382,6 @@ export default function TeamReport({
         ...specialistRows.map(r => r.member.id),
         ...designerRows.map(r => r.member.id),
     ]).size;
-
-    const categories = projectsByCategory(projects);
 
     // -----------------------------------------------------------------------
     // Quality and record-keeping
@@ -327,24 +490,66 @@ export default function TeamReport({
                         </div>
                     </section>
 
-                    {categories.length > 1 && (
-                        <section className="report-block rounded border border-gray-200 px-4 py-3">
-                            <SectionTitle>Projects by category</SectionTitle>
-                            <div className="mt-2.5 grid grid-cols-3 gap-2 text-[8.5pt]">
-                                {categories.map(row => (
-                                    <div
-                                        key={row.category}
-                                        className="flex items-baseline justify-between rounded bg-gray-50 px-2.5 py-1.5"
-                                    >
-                                        <span className="truncate text-gray-700">{row.category}</span>
-                                        <span className="ml-2 font-semibold tabular-nums text-gray-900">
-                                            {row.projects}
-                                        </span>
-                                    </div>
-                                ))}
-                            </div>
-                        </section>
-                    )}
+                    {(categories.length > 1 || otherCategories.length > 0) && (() => {
+                        const maxCatProjects = Math.max(...categories.map(c => c.projects), 1);
+                        return (
+                            <section className="report-block rounded border border-gray-200 px-4 py-3">
+                                <div className="flex items-baseline justify-between gap-3">
+                                    <SectionTitle>Production by project type</SectionTitle>
+                                    <span className="text-[7.5pt] tabular-nums text-gray-500">
+                                        {categories.length} {categories.length === 1 ? 'category' : 'categories'}
+                                    </span>
+                                </div>
+                                <ul className="mt-2.5 space-y-2 text-[8pt]">
+                                    {categories.map(row => {
+                                        const vis = CATEGORY_VISUAL[row.category];
+                                        const outputBits: string[] = [];
+                                        if (row.videosCompleted > 0 || row.videosInProduction > 0) {
+                                            outputBits.push(
+                                                `${row.videosCompleted} vid${row.minutesCompleted > 0 ? ` · ${formatMinutes(row.minutesCompleted)}` : ''}`,
+                                            );
+                                        }
+                                        if (row.deliverablesTotal > 0) {
+                                            outputBits.push(
+                                                `${row.deliverablesCompleted}/${row.deliverablesTotal} items`,
+                                            );
+                                        }
+                                        return (
+                                            <li
+                                                key={row.category}
+                                                className="grid grid-cols-[124px_1fr_auto] items-center gap-3"
+                                            >
+                                                <span className="flex min-w-0 items-center gap-1.5 font-semibold text-gray-800">
+                                                    <Swatch color={vis.hex} />
+                                                    <span className="truncate">{row.category}</span>
+                                                </span>
+                                                <div className="flex items-center gap-2">
+                                                    <div
+                                                        className="h-2.5 flex-1 overflow-hidden rounded-sm"
+                                                        style={{ background: vis.track }}
+                                                    >
+                                                        <div
+                                                            className="h-full rounded-sm"
+                                                            style={{
+                                                                width: `${(row.projects / maxCatProjects) * 100}%`,
+                                                                background: vis.hex,
+                                                            }}
+                                                        />
+                                                    </div>
+                                                    <span className="w-10 shrink-0 text-right font-bold tabular-nums text-gray-900">
+                                                        {row.projects}
+                                                    </span>
+                                                </div>
+                                                <span className="w-[128px] shrink-0 text-right text-[7.5pt] tabular-nums text-gray-500">
+                                                    {outputBits.join(' · ') || `${row.completedProjects}/${row.projects} done`}
+                                                </span>
+                                            </li>
+                                        );
+                                    })}
+                                </ul>
+                            </section>
+                        );
+                    })()}
 
                     <section className="report-block">
                         <SectionTitle>Faculties served</SectionTitle>
@@ -371,7 +576,364 @@ export default function TeamReport({
                 <Footer>{footer(0)}</Footer>
             </article>
 
-            {/* ============================ SHEET 2 ============================ */}
+            {/* ============================ BEYOND COURSE VIDEOS (when non-course work exists) ============================ */}
+            {showOtherProductionsSheet && (() => {
+                const otherCompleted = otherCategories.reduce((s, c) => s + c.completedProjects, 0);
+                const otherVideosDone = otherCategories.reduce((s, c) => s + c.videosCompleted, 0);
+                const otherMinutes = otherCategories.reduce((s, c) => s + c.minutesCompleted, 0);
+                const otherDelivsDone = otherCategories.reduce((s, c) => s + c.deliverablesCompleted, 0);
+                const otherDelivsTotal = otherCategories.reduce((s, c) => s + c.deliverablesTotal, 0);
+                const maxOtherCat = Math.max(...otherCategories.map(c => c.projects), 1);
+
+                const unitCounts = new Map<string, number>();
+                for (const p of otherCategories.flatMap(c => c.items)) {
+                    const unit =
+                        p.requester_name?.trim() ||
+                        p.faculties?.name?.trim() ||
+                        p.prodi?.name?.trim() ||
+                        null;
+                    if (unit) unitCounts.set(unit, (unitCounts.get(unit) ?? 0) + 1);
+                }
+                const rankedUnits = [...unitCounts.entries()]
+                    .map(([name, count]) => ({ name, count }))
+                    .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name));
+                const maxUnitCount = Math.max(...rankedUnits.map(u => u.count), 1);
+                const projectCompletionPct =
+                    otherProjectsCount > 0 ? Math.round((otherCompleted / otherProjectsCount) * 100) : 0;
+                const delivCompletionPct =
+                    otherDelivsTotal > 0 ? Math.round((otherDelivsDone / otherDelivsTotal) * 100) : 0;
+
+                return (
+                    <article className={sheet}>
+                        <Masthead
+                            kicker="Team report · Beyond course videos"
+                            title={OTHER_PRODUCTIONS_SHEET_TITLE}
+                            chip={`${otherProjectsCount} ${otherProjectsCount === 1 ? 'project' : 'projects'} · ${otherCategories.length} ${otherCategories.length === 1 ? 'category' : 'categories'}`}
+                            terms={termNames}
+                            periodLabel={periodLabel}
+                            generatedAt={generatedAt}
+                        />
+
+                        <div className="mt-6 flex-1 space-y-5">
+                            {/* BAND 1: Visual Portfolio Snapshot (Donut + Horizontal Bars | Compact Visual Scorecard) */}
+                            <section className="report-block grid grid-cols-[1.35fr_1fr] gap-5 border-b border-gray-200 pb-5">
+                                {/* Left: Segmented Donut + Ranked Mix Bars */}
+                                <div className="flex items-center gap-5">
+                                    <CategoryDonut
+                                        total={otherProjectsCount}
+                                        unitLabel={otherProjectsCount === 1 ? 'project' : 'projects'}
+                                        slices={otherCategories.map(c => ({
+                                            label: c.category,
+                                            value: c.projects,
+                                            color: CATEGORY_VISUAL[c.category].hex,
+                                        }))}
+                                    />
+                                    <ul className="min-w-0 flex-1 space-y-1.5 text-[7.5pt]">
+                                        {otherCategories.map(cat => {
+                                            const vis = CATEGORY_VISUAL[cat.category];
+                                            const cfg = getCategoryConfig(cat.category);
+                                            return (
+                                                <li
+                                                    key={cat.category}
+                                                    className="grid grid-cols-[78px_1fr_20px] items-center gap-2"
+                                                >
+                                                    <span className="flex min-w-0 items-center gap-1.5 font-medium text-gray-700">
+                                                        <Swatch color={vis.hex} />
+                                                        <span className="truncate">{cfg.shortLabel}</span>
+                                                    </span>
+                                                    <div
+                                                        className="h-2 overflow-hidden rounded-full"
+                                                        style={{ background: vis.track }}
+                                                    >
+                                                        <div
+                                                            className="h-full rounded-full"
+                                                            style={{
+                                                                width: `${(cat.projects / maxOtherCat) * 100}%`,
+                                                                background: vis.hex,
+                                                            }}
+                                                        />
+                                                    </div>
+                                                    <span className="text-right font-bold tabular-nums text-gray-900">
+                                                        {cat.projects}
+                                                    </span>
+                                                </li>
+                                            );
+                                        })}
+                                    </ul>
+                                </div>
+
+                                {/* Right: Visual Output Scorecard */}
+                                <div className="flex flex-col justify-center space-y-3 border-l border-gray-200 pl-5">
+                                    <div>
+                                        <div className="flex items-baseline justify-between text-[7.5pt]">
+                                            <span className="font-semibold text-gray-500">Projects completed</span>
+                                            <span className="font-bold tabular-nums text-gray-900">
+                                                {otherCompleted}/{otherProjectsCount}{' '}
+                                                <span className="font-semibold text-emerald-700">
+                                                    ({projectCompletionPct}%)
+                                                </span>
+                                            </span>
+                                        </div>
+                                        <div className="mt-1 h-1.5 w-full overflow-hidden rounded-full bg-gray-100">
+                                            <div
+                                                className="h-full rounded-full bg-emerald-600"
+                                                style={{ width: `${projectCompletionPct}%` }}
+                                            />
+                                        </div>
+                                    </div>
+
+                                    {otherDelivsTotal > 0 && (
+                                        <div>
+                                            <div className="flex items-baseline justify-between text-[7.5pt]">
+                                                <span className="font-semibold text-gray-500">Deliverables shipped</span>
+                                                <span className="font-bold tabular-nums text-gray-900">
+                                                    {otherDelivsDone}/{otherDelivsTotal}{' '}
+                                                    <span className="font-semibold text-violet-700">
+                                                        ({delivCompletionPct}%)
+                                                    </span>
+                                                </span>
+                                            </div>
+                                            <div className="mt-1 h-1.5 w-full overflow-hidden rounded-full bg-violet-100">
+                                                <div
+                                                    className="h-full rounded-full bg-violet-600"
+                                                    style={{ width: `${delivCompletionPct}%` }}
+                                                />
+                                            </div>
+                                        </div>
+                                    )}
+
+                                    <div className="grid grid-cols-2 gap-3 pt-0.5">
+                                        {otherVideosDone > 0 && (
+                                            <div>
+                                                <p className="text-[13pt] font-bold leading-none tabular-nums text-gray-900">
+                                                    {otherVideosDone}
+                                                </p>
+                                                <p className="mt-0.5 text-[7pt] text-gray-500 tabular-nums">
+                                                    videos{otherMinutes > 0 ? ` · ${formatMinutes(otherMinutes)}` : ''}
+                                                </p>
+                                            </div>
+                                        )}
+                                        {rankedUnits.length > 0 && (
+                                            <div>
+                                                <p className="text-[13pt] font-bold leading-none tabular-nums text-gray-900">
+                                                    {rankedUnits.length}
+                                                </p>
+                                                <p className="mt-0.5 text-[7pt] text-gray-500">
+                                                    UPH {rankedUnits.length === 1 ? 'unit' : 'units'} served
+                                                </p>
+                                            </div>
+                                        )}
+                                    </div>
+                                </div>
+                            </section>
+
+                            {/* BAND 2: Neat 2-Column Category Grid (top-aligned, zero empty gaps, built-in progress rings & bars) */}
+                            <section className="grid grid-cols-2 items-stretch gap-3">
+                                {otherCategories.map((cat, idx) => {
+                                    const vis = CATEGORY_VISUAL[cat.category];
+                                    const spanFull =
+                                        otherCategories.length % 2 === 1 &&
+                                        idx === otherCategories.length - 1;
+
+                                    const totalVids = cat.videosCompleted + cat.videosInProduction;
+                                    const hasVideos = totalVids > 0;
+                                    const hasDelivs = cat.deliverablesTotal > 0;
+
+                                    const heroNum = hasVideos
+                                        ? String(cat.videosCompleted)
+                                        : hasDelivs
+                                          ? `${cat.deliverablesCompleted}/${cat.deliverablesTotal}`
+                                          : String(cat.projects);
+                                    const heroUnit = hasVideos
+                                        ? cat.videosCompleted === 1
+                                            ? 'video'
+                                            : 'videos'
+                                        : hasDelivs
+                                          ? 'deliverables'
+                                          : cat.projects === 1
+                                            ? 'project'
+                                            : 'projects';
+
+                                    const metaParts: string[] = [];
+                                    if (hasVideos && cat.minutesCompleted > 0) {
+                                        metaParts.push(formatMinutes(cat.minutesCompleted));
+                                    }
+                                    if (hasVideos && hasDelivs) {
+                                        metaParts.push(`${cat.deliverablesCompleted}/${cat.deliverablesTotal} items`);
+                                    }
+                                    metaParts.push(
+                                        `${cat.projects} ${cat.projects === 1 ? 'project' : 'projects'}`,
+                                    );
+
+                                    const completionPct =
+                                        hasVideos
+                                            ? Math.round((cat.videosCompleted / Math.max(1, totalVids)) * 100)
+                                            : hasDelivs
+                                              ? Math.round(
+                                                    (cat.deliverablesCompleted / Math.max(1, cat.deliverablesTotal)) * 100,
+                                                )
+                                              : Math.round(
+                                                    (cat.completedProjects / Math.max(1, cat.projects)) * 100,
+                                                );
+
+                                    const maxRows = spanFull ? 6 : 3;
+                                    const shownItems = cat.items.slice(0, maxRows);
+                                    const extraCount = cat.items.length - shownItems.length;
+
+                                    return (
+                                        <div
+                                            key={cat.category}
+                                            className={`report-block flex flex-col rounded-lg border p-3.5 ${vis.border} ${vis.softBg} ${spanFull ? 'col-span-2' : ''}`}
+                                        >
+                                            {/* Header: Title + Swatch on left | SVG Completion Ring + ratio on right */}
+                                            <div className="flex items-center justify-between gap-2">
+                                                <div className="flex min-w-0 items-center gap-2">
+                                                    <Swatch color={vis.hex} />
+                                                    <h3 className="truncate text-[9.5pt] font-bold tracking-tight text-gray-900">
+                                                        {cat.category}
+                                                    </h3>
+                                                </div>
+                                                <div className="flex shrink-0 items-center gap-1.5">
+                                                    <span className="text-[7.5pt] font-semibold tabular-nums text-gray-600">
+                                                        {cat.completedProjects}/{cat.projects}
+                                                    </span>
+                                                    <CompletionRing
+                                                        pct={completionPct}
+                                                        color={vis.hex}
+                                                        track={vis.track}
+                                                    />
+                                                </div>
+                                            </div>
+
+                                            {/* Hero figure + compact visual bar */}
+                                            <div className="mt-2 flex items-baseline justify-between gap-2">
+                                                <div className="flex items-baseline gap-1.5">
+                                                    <span className="text-[17pt] font-bold leading-none tracking-tight tabular-nums text-gray-900">
+                                                        {heroNum}
+                                                    </span>
+                                                    <span className="text-[8pt] font-medium text-gray-600">
+                                                        {heroUnit}
+                                                    </span>
+                                                </div>
+                                                <span className="text-[7.5pt] tabular-nums text-gray-500">
+                                                    {metaParts.join(' · ')}
+                                                </span>
+                                            </div>
+
+                                            <div
+                                                className="mt-2 h-1.5 w-full overflow-hidden rounded-full"
+                                                style={{ background: vis.track }}
+                                            >
+                                                <div
+                                                    className="h-full rounded-full"
+                                                    style={{ width: `${completionPct}%`, background: vis.hex }}
+                                                />
+                                            </div>
+
+                                            {/* Tight top-aligned project rows with micro progress bars (no nested boxes, no empty gaps) */}
+                                            <ul
+                                                className={`mt-2.5 divide-y divide-gray-200/70 border-t border-gray-200/80 pt-1.5 text-[7.5pt] ${spanFull ? 'grid grid-cols-2 gap-x-5 divide-y-0' : ''}`}
+                                            >
+                                                {shownItems.map(project => {
+                                                    const projVids = project.videos ?? [];
+                                                    const projDelivs = project.project_deliverables ?? [];
+                                                    const doneN =
+                                                        projVids.length > 0
+                                                            ? projVids.filter(isVideoCompleted).length
+                                                            : projDelivs.length > 0
+                                                              ? projDelivs.filter(d => d.status === 'Done').length
+                                                              : isProjectCompleted(project)
+                                                                ? 1
+                                                                : 0;
+                                                    const totalN =
+                                                        projVids.length > 0
+                                                            ? projVids.length
+                                                            : projDelivs.length > 0
+                                                              ? projDelivs.length
+                                                              : 1;
+                                                    const rowPct = Math.round((doneN / Math.max(1, totalN)) * 100);
+                                                    const ratioText =
+                                                        projVids.length > 0 || projDelivs.length > 0
+                                                            ? `${doneN}/${totalN}`
+                                                            : isProjectCompleted(project)
+                                                              ? 'Done'
+                                                              : 'Active';
+                                                    return (
+                                                        <li
+                                                            key={project.id}
+                                                            className="flex items-center justify-between gap-2.5 py-1"
+                                                        >
+                                                            <span className="min-w-0 truncate font-medium text-gray-800">
+                                                                {project.course_name ?? `Project #${project.id}`}
+                                                            </span>
+                                                            <span className="flex shrink-0 items-center gap-1.5">
+                                                                <span
+                                                                    className="h-1.5 w-10 overflow-hidden rounded-full"
+                                                                    style={{ background: vis.track }}
+                                                                >
+                                                                    <span
+                                                                        className="block h-full rounded-full"
+                                                                        style={{
+                                                                            width: `${rowPct}%`,
+                                                                            background: vis.hex,
+                                                                        }}
+                                                                    />
+                                                                </span>
+                                                                <span className="w-8 text-right font-semibold tabular-nums text-gray-600">
+                                                                    {ratioText}
+                                                                </span>
+                                                            </span>
+                                                        </li>
+                                                    );
+                                                })}
+                                            </ul>
+                                            {extraCount > 0 && (
+                                                <p className="mt-1 text-[7pt] font-medium text-gray-400">
+                                                    +{extraCount} more
+                                                </p>
+                                            )}
+                                        </div>
+                                    );
+                                })}
+                            </section>
+
+                            {/* BAND 3: Campus Reach Ranked Mini Bar Visualization */}
+                            {rankedUnits.length > 0 && (
+                                <section className="report-block border-t border-gray-200 pt-3.5">
+                                    <SectionTitle>Campus units &amp; faculties served</SectionTitle>
+                                    <ul className="mt-2 grid grid-cols-2 gap-x-6 gap-y-1.5 text-[7.5pt]">
+                                        {rankedUnits.slice(0, 8).map(unit => (
+                                            <li
+                                                key={unit.name}
+                                                className="grid grid-cols-[1fr_52px_18px] items-center gap-2"
+                                            >
+                                                <span className="truncate font-medium text-gray-700">
+                                                    {unit.name}
+                                                </span>
+                                                <div className="h-1.5 overflow-hidden rounded-full bg-gray-100">
+                                                    <div
+                                                        className="h-full rounded-full bg-[#2a78d6]"
+                                                        style={{
+                                                            width: `${(unit.count / maxUnitCount) * 100}%`,
+                                                        }}
+                                                    />
+                                                </div>
+                                                <span className="text-right font-semibold tabular-nums text-gray-900">
+                                                    {unit.count}
+                                                </span>
+                                            </li>
+                                        ))}
+                                    </ul>
+                                </section>
+                            )}
+                        </div>
+
+                        <Footer>{footer(otherSheetIdx)}</Footer>
+                    </article>
+                );
+            })()}
+
+            {/* ============================ CONTRIBUTORS SHEET ============================ */}
             <article className={sheet}>
                 <Masthead
                     kicker="Team report · People"
@@ -450,7 +1012,7 @@ export default function TeamReport({
                     />
 
                     <RoleGroup
-                        title="Design, live streaming & event coverage"
+                        title="Design, live streaming, events & content"
                         rows={specialistRows}
                         termProjects={projects.length}
                         projects={projects}
@@ -464,7 +1026,7 @@ export default function TeamReport({
                     <RoleGroup rows={designerRows} termProjects={projects.length} />
                 </div>
 
-                <Footer>{footer(1)}</Footer>
+                <Footer>{footer(contributorsSheetIdx)}</Footer>
             </article>
 
             {/* ============================ SHEET 3 ============================ */}
@@ -594,7 +1156,7 @@ export default function TeamReport({
                     )}
                 </div>
 
-                <Footer>{footer(2)}</Footer>
+                <Footer>{footer(qualitySheetIdx)}</Footer>
             </article>
 
             {/* ============================ SHEET 4: SUBTITLES & RECORD-KEEPING ============================ */}

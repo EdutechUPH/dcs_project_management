@@ -20,7 +20,12 @@
 
 import { endOfDay, parseISO } from 'date-fns';
 import { deadlineFor } from '@/lib/dates';
-import { isVideoAi, normalizeCategory, type ProjectCategory } from '@/lib/project-categories';
+import {
+    PROJECT_CATEGORY_VALUES,
+    isVideoAi,
+    normalizeCategory,
+    type ProjectCategory,
+} from '@/lib/project-categories';
 
 // ---------------------------------------------------------------------------
 // Row shapes — the minimum each calculation needs, so callers can select narrowly
@@ -912,9 +917,21 @@ export interface CategorySummaryRow {
     ongoingProjects: number;
     videosCompleted: number;
     videosInProduction: number;
+    minutesCompleted: number;
+    deliverablesCompleted: number;
+    deliverablesTotal: number;
+    items: MetricProject[];
 }
 
-/** Break a list of projects down by `project_category`, largest count first. */
+const CATEGORY_ORDER = new Map<ProjectCategory, number>(
+    PROJECT_CATEGORY_VALUES.map((cat, idx) => [cat, idx]),
+);
+
+/**
+ * Break a list of projects down by `project_category` in canonical order
+ * (`Course Video` first, followed by `Video Chapel`, `Podcast`, `Workshop`,
+ * `Event Documentation`, `Graphic Design`, `Social Media`, `Other DCS Projects`).
+ */
 export function projectsByCategory(projects: MetricProject[]): CategorySummaryRow[] {
     const map = new Map<ProjectCategory, CategorySummaryRow>();
 
@@ -927,21 +944,44 @@ export function projectsByCategory(projects: MetricProject[]): CategorySummaryRo
             ongoingProjects: 0,
             videosCompleted: 0,
             videosInProduction: 0,
+            minutesCompleted: 0,
+            deliverablesCompleted: 0,
+            deliverablesTotal: 0,
+            items: [],
         };
         row.projects++;
+        row.items.push(project);
         if (isProjectCompleted(project)) row.completedProjects++;
         else if (isProjectOngoing(project)) row.ongoingProjects++;
 
         for (const video of project.videos ?? []) {
-            if (isVideoCompleted(video)) row.videosCompleted++;
-            else if (isVideoInProduction(video, project)) row.videosInProduction++;
+            if (isVideoCompleted(video)) {
+                row.videosCompleted++;
+                row.minutesCompleted += runtimeMinutes(video);
+            } else if (isVideoInProduction(video, project)) {
+                row.videosInProduction++;
+            }
+        }
+
+        for (const deliv of project.project_deliverables ?? []) {
+            row.deliverablesTotal++;
+            if (deliv.status === 'Done') row.deliverablesCompleted++;
         }
 
         map.set(category, row);
     }
 
+    for (const row of map.values()) {
+        row.items.sort(
+            (a, b) =>
+                Number(isProjectCompleted(b)) - Number(isProjectCompleted(a)) ||
+                (a.course_name ?? '').localeCompare(b.course_name ?? ''),
+        );
+    }
+
     return [...map.values()].sort(
-        (a, b) => b.projects - a.projects || b.videosCompleted - a.videosCompleted,
+        (a, b) =>
+            (CATEGORY_ORDER.get(a.category) ?? 99) - (CATEGORY_ORDER.get(b.category) ?? 99),
     );
 }
 

@@ -21,16 +21,22 @@ const SECTION_ITEMS: {
     hint: string;
 }[] = [
     {
+        key: 'otherProductions',
+        paramKey: 'other',
+        label: 'Beyond course videos',
+        hint: 'Team report · breakdown of non-course categories',
+    },
+    {
         key: 'peerReview',
         paramKey: 'peer',
         label: 'Peer quality review',
-        hint: 'Team Sheet 3 & Editor Individual Sheets',
+        hint: 'Team quality sheet & Editor Individual Sheets',
     },
     {
         key: 'lecturerComments',
         paramKey: 'comments',
         label: 'Lecturer comments',
-        hint: 'Team Sheet 4 & Individual project notes',
+        hint: 'Team comments sheet & Individual project notes',
     },
     {
         key: 'completeness',

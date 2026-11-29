@@ -15,12 +15,14 @@ import {
 import type { EditorPeerReviewSummary } from '@/lib/peer-review';
 
 export type ReportSectionVisibility = {
+    otherProductions: boolean;
     peerReview: boolean;
     lecturerComments: boolean;
     completeness: boolean;
 };
 
 export const DEFAULT_REPORT_SECTIONS: ReportSectionVisibility = {
+    otherProductions: true,
     peerReview: true,
     lecturerComments: true,
     completeness: true,
