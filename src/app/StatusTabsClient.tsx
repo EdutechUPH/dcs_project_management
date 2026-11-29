@@ -48,13 +48,13 @@ export default function StatusTabsClient({
   return (
     <section
       aria-label="Projects list"
-      className="overflow-hidden rounded-2xl border border-slate-200/90 bg-white shadow-[0_1px_2px_rgba(15,23,42,0.04)]"
+      className="overflow-hidden rounded-2xl border border-slate-200/95 bg-white shadow-[0_4px_14px_-4px_rgba(15,23,42,0.08),0_1px_3px_rgba(15,23,42,0.05)]"
     >
       {/* Connected underline status tabs */}
       <div
         role="tablist"
         aria-label="Project status"
-        className="flex items-center gap-1 overflow-x-auto border-b border-slate-200/85 bg-slate-50/60 px-4 sm:px-5"
+        className="flex items-center gap-1 overflow-x-auto border-b border-slate-200/90 bg-slate-100/80 px-4 sm:px-5"
       >
         {TABS.map(tab => {
           const active = statusFilter === tab.value;
@@ -68,8 +68,8 @@ export default function StatusTabsClient({
               className={cn(
                 'relative -mb-px flex shrink-0 cursor-pointer items-center gap-2 border-b-2 px-3 py-3 text-[13.5px] font-medium transition-colors duration-150',
                 active
-                  ? 'border-[var(--brand)] text-slate-900'
-                  : 'border-transparent text-slate-500 hover:border-slate-300 hover:text-slate-800',
+                  ? 'border-[var(--brand)] font-semibold text-slate-900'
+                  : 'border-transparent text-slate-600 hover:border-slate-300 hover:text-slate-900',
               )}
             >
               <span>{tab.label}</span>
@@ -77,8 +77,8 @@ export default function StatusTabsClient({
                 className={cn(
                   'rounded-full px-2 py-0.5 text-[11px] font-semibold tabular-nums leading-none',
                   active
-                    ? 'bg-[var(--brand-soft)] text-[color:var(--brand-ink)]'
-                    : 'bg-slate-200/70 text-slate-600',
+                    ? 'bg-[var(--brand)] text-white shadow-2xs'
+                    : 'bg-slate-200/90 text-slate-600',
                 )}
               >
                 {tab.count}

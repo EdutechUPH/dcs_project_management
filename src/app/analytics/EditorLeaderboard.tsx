@@ -3,6 +3,11 @@
 
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { ChartCard, EmptyState, ShareBar } from "./ui";
+import {
+    FallbackVisual,
+    InfoFrame,
+    ScopeVisual,
+} from "@/components/insight/InfoVisuals";
 import { INK, SERIES, formatMinutes } from "./chart-theme";
 import { UserRound } from "lucide-react";
 
@@ -42,7 +47,18 @@ export default function EditorLeaderboard({ data }: LeaderboardProps) {
             title="Editor scorecard"
             // Column definitions moved into titleNote rather than repeated under a table
             // whose headers already name them.
-            titleNote="Credit follows the main editor set on each individual video, not the project assignment — so a per-video override moves the credit with it. Share is the editor’s portion of all completed runtime in scope; In production counts videos not yet completed, in projects that are neither Pending nor Cancelled."
+            titleNote={
+                <InfoFrame title="Editor credit">
+                    <FallbackVisual primary="Video's editor" fallback="Project assignment" primaryTone="blue" />
+                    <ScopeVisual
+                        include={[{ label: "In production = open active", tone: "blue" }]}
+                        exclude={[
+                            { label: "Pending", tone: "muted" },
+                            { label: "Cancelled", tone: "muted" },
+                        ]}
+                    />
+                </InfoFrame>
+            }
         >
             <Table>
                 <TableHeader>

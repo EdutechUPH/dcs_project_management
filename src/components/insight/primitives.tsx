@@ -8,41 +8,207 @@
 // analytics paths re-export from here so existing imports keep working.
 "use client";
 
+import { useEffect, useRef, useState } from "react";
+import * as PopoverPrimitive from "@radix-ui/react-popover";
 import { Info } from "lucide-react";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import { cn } from "@/lib/utils";
 import { INK, SERIES, STATUS, compactNumber } from "./tokens";
 
 // ---------------------------------------------------------------------------
-// Info note — the caveat that would otherwise be permanent small print
+// Info note — sleek portal hover card for visual micro-explanations
 // ---------------------------------------------------------------------------
 
 /**
- * An ⓘ carrying an explanation on hover and focus.
+ * An ⓘ trigger that opens a crisp, elevated hover/focus popover card.
  *
- * The pattern this codebase settled on for anything that is true, worth stating once,
- * and not worth reading every day: how a figure is derived, what it quietly includes,
- * why it may not reconcile with a number elsewhere. Written out in full these crowded
- * out the data; deleted, people mistrust figures they cannot account for.
- *
- * A native `title` rather than a tooltip component — no JavaScript, works in server
- * components, and matches how the term pills already explain themselves. `tabIndex`
- * and `aria-label` keep it reachable without a mouse.
+ * Accepts either a rich visual micro-diagram (`React.ReactNode` from `InfoVisuals.tsx`)
+ * or a plain string. Uses a Radix Portal so it never clips inside overflow-hidden cards
+ * and auto-flips near viewport edges.
  */
-export function InfoNote({ note, className }: { note: string; className?: string }) {
+export function InfoNote({
+    note,
+    ariaLabel,
+    align = "center",
+    side = "top",
+    className,
+}: {
+    note: React.ReactNode;
+    ariaLabel?: string;
+    align?: "start" | "center" | "end";
+    side?: "top" | "bottom" | "left" | "right";
+    className?: string;
+}) {
+    const [open, setOpen] = useState(false);
+    const openTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+    const closeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+    const clearTimers = () => {
+        if (openTimer.current) {
+            clearTimeout(openTimer.current);
+            openTimer.current = null;
+        }
+        if (closeTimer.current) {
+            clearTimeout(closeTimer.current);
+            closeTimer.current = null;
+        }
+    };
+
+    useEffect(() => clearTimers, []);
+
+    const scheduleOpen = () => {
+        clearTimers();
+        openTimer.current = setTimeout(() => setOpen(true), 65);
+    };
+
+    const scheduleClose = () => {
+        clearTimers();
+        closeTimer.current = setTimeout(() => setOpen(false), 130);
+    };
+
+    const label = ariaLabel ?? (typeof note === "string" ? note : "More information");
+
     return (
-        <span
-            tabIndex={0}
-            role="note"
-            aria-label={note}
-            title={note}
-            className={cn(
-                "inline-flex shrink-0 cursor-help text-gray-400 transition-colors hover:text-gray-600 focus:text-gray-600 focus:outline-none",
-                className,
-            )}
-        >
-            <Info className="h-3.5 w-3.5" />
-        </span>
+        <PopoverPrimitive.Root open={open} onOpenChange={setOpen}>
+            <PopoverPrimitive.Trigger asChild>
+                <button
+                    type="button"
+                    aria-label={label}
+                    onMouseEnter={scheduleOpen}
+                    onMouseLeave={scheduleClose}
+                    onFocus={() => {
+                        clearTimers();
+                        setOpen(true);
+                    }}
+                    onBlur={scheduleClose}
+                    onClick={(e) => {
+                        e.stopPropagation();
+                        clearTimers();
+                        setOpen((prev) => !prev);
+                    }}
+                    className={cn(
+                        "inline-flex h-5 w-5 shrink-0 cursor-help items-center justify-center rounded-full text-slate-400 transition-colors duration-150 hover:bg-slate-900/[0.07] hover:text-slate-800 focus:bg-slate-900/[0.07] focus:text-slate-800 focus:outline-none",
+                        open && "bg-slate-900/[0.08] text-slate-800 !opacity-100",
+                        className,
+                    )}
+                >
+                    <Info className="h-3.5 w-3.5" />
+                </button>
+            </PopoverPrimitive.Trigger>
+            <PopoverPrimitive.Portal>
+                <PopoverPrimitive.Content
+                    side={side}
+                    align={align}
+                    sideOffset={8}
+                    collisionPadding={12}
+                    onOpenAutoFocus={(e) => e.preventDefault()}
+                    onCloseAutoFocus={(e) => e.preventDefault()}
+                    onMouseEnter={clearTimers}
+                    onMouseLeave={scheduleClose}
+                    className="z-50 w-[276px] max-w-[calc(100vw-24px)] rounded-xl border border-slate-200/95 bg-white p-3.5 text-[12px] leading-relaxed text-slate-700 shadow-[0_14px_34px_-8px_rgba(15,23,42,0.22),0_4px_12px_-4px_rgba(15,23,42,0.08)] outline-none data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95 data-[side=bottom]:slide-in-from-top-1.5 data-[side=top]:slide-in-from-bottom-1.5"
+                >
+                    {typeof note === "string" ? (
+                        <p className="text-[12px] leading-relaxed text-slate-600">{note}</p>
+                    ) : (
+                        note
+                    )}
+                    <PopoverPrimitive.Arrow
+                        width={12}
+                        height={6}
+                        className="fill-white drop-shadow-[0_1px_0_rgba(203,213,225,0.9)]"
+                    />
+                </PopoverPrimitive.Content>
+            </PopoverPrimitive.Portal>
+        </PopoverPrimitive.Root>
+    );
+}
+
+/** Hoverable badge using the same sleek portal popover (replaces native browser `title`). */
+function HoverBadge({
+    label,
+    note,
+    tone = "neutral",
+}: {
+    label: string;
+    note: React.ReactNode;
+    tone?: "neutral" | "warning";
+}) {
+    const [open, setOpen] = useState(false);
+    const openTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+    const closeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+    const clearTimers = () => {
+        if (openTimer.current) {
+            clearTimeout(openTimer.current);
+            openTimer.current = null;
+        }
+        if (closeTimer.current) {
+            clearTimeout(closeTimer.current);
+            closeTimer.current = null;
+        }
+    };
+
+    useEffect(() => clearTimers, []);
+
+    return (
+        <PopoverPrimitive.Root open={open} onOpenChange={setOpen}>
+            <PopoverPrimitive.Trigger asChild>
+                <button
+                    type="button"
+                    onMouseEnter={() => {
+                        clearTimers();
+                        openTimer.current = setTimeout(() => setOpen(true), 65);
+                    }}
+                    onMouseLeave={() => {
+                        clearTimers();
+                        closeTimer.current = setTimeout(() => setOpen(false), 130);
+                    }}
+                    onFocus={() => {
+                        clearTimers();
+                        setOpen(true);
+                    }}
+                    onBlur={() => {
+                        clearTimers();
+                        closeTimer.current = setTimeout(() => setOpen(false), 130);
+                    }}
+                    onClick={() => {
+                        clearTimers();
+                        setOpen((prev) => !prev);
+                    }}
+                    className={cn(
+                        "cursor-help whitespace-nowrap rounded-md border px-2 py-0.5 text-[11px] font-medium transition-colors",
+                        tone === "warning"
+                            ? "border-amber-200/90 bg-amber-50 text-[#8a5a00] hover:bg-amber-100/70"
+                            : "border-slate-200/80 bg-slate-100 text-slate-600 hover:bg-slate-200/70",
+                    )}
+                >
+                    {label}
+                </button>
+            </PopoverPrimitive.Trigger>
+            <PopoverPrimitive.Portal>
+                <PopoverPrimitive.Content
+                    side="top"
+                    align="center"
+                    sideOffset={8}
+                    collisionPadding={12}
+                    onOpenAutoFocus={(e) => e.preventDefault()}
+                    onCloseAutoFocus={(e) => e.preventDefault()}
+                    onMouseEnter={clearTimers}
+                    onMouseLeave={() => {
+                        clearTimers();
+                        closeTimer.current = setTimeout(() => setOpen(false), 130);
+                    }}
+                    className="z-50 w-[276px] max-w-[calc(100vw-24px)] rounded-xl border border-slate-200/95 bg-white p-3.5 text-[12px] leading-relaxed text-slate-600 shadow-[0_14px_34px_-8px_rgba(15,23,42,0.22),0_4px_12px_-4px_rgba(15,23,42,0.08)] outline-none data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95"
+                >
+                    {typeof note === "string" ? <p>{note}</p> : note}
+                    <PopoverPrimitive.Arrow
+                        width={12}
+                        height={6}
+                        className="fill-white drop-shadow-[0_1px_0_rgba(203,213,225,0.9)]"
+                    />
+                </PopoverPrimitive.Content>
+            </PopoverPrimitive.Portal>
+        </PopoverPrimitive.Root>
     );
 }
 
@@ -66,25 +232,16 @@ export function SectionHeading({ title, description }: { title: string; descript
 type ChartCardProps = {
     title: string;
     /**
-     * Scope or caveat, shown as an ⓘ beside the title.
-     *
-     * Prefer this to `description` for anything that qualifies the card rather than
-     * introducing it — "live projects only", "excludes cancelled work". Those sentences
-     * are read once and then occupy a line forever.
+     * Scope or caveat, shown as an ⓘ beside the title (accepts a visual diagram or string).
      */
-    titleNote?: string;
+    titleNote?: React.ReactNode;
     description?: React.ReactNode;
     /**
      * What is NOT in the view, as a badge beside the title.
      *
-     * The one thing a reader cannot work out from the chart itself. It was previously
-     * buried at the end of a paragraph of small print — the completion trend's footnote
-     * opened with an average and a peak, then mentioned in passing that 201 of 262 videos
-     * were missing from the line. Shorter here, and impossible to skip.
-     *
      * `tone: "warning"` for an exclusion big enough to change how the chart is read.
      */
-    coverage?: { label: string; note: string; tone?: "neutral" | "warning" };
+    coverage?: { label: string; note: React.ReactNode; tone?: "neutral" | "warning" };
     /** Rendered top-right — a legend, a scope note, a total. */
     aside?: React.ReactNode;
     /** Small print under the plot: caveats, exclusions, how the number is derived. */
@@ -104,7 +261,7 @@ export function ChartCard({
     children,
 }: ChartCardProps) {
     return (
-        <Card className={cn("border-gray-200/80 shadow-sm", className)}>
+        <Card className={cn("border-slate-200/95 bg-white shadow-[0_4px_14px_-4px_rgba(15,23,42,0.08),0_1px_3px_rgba(15,23,42,0.05)]", className)}>
             <CardHeader className="pb-3">
                 <div className="flex flex-wrap items-start justify-between gap-3">
                     {/* Clear step between the two. They were 16px semibold over 14px regular —
@@ -117,22 +274,11 @@ export function ChartCard({
                                 {titleNote && <InfoNote note={titleNote} />}
                             </div>
                             {coverage && (
-                                // The badge is its own affordance — no separate ⓘ beside it,
-                                // which would put two of them within a few pixels of each other.
-                                <span
-                                    tabIndex={0}
-                                    role="note"
-                                    aria-label={coverage.note}
-                                    title={coverage.note}
-                                    className={cn(
-                                        "cursor-help whitespace-nowrap rounded px-1.5 py-0.5 text-[11px] font-medium",
-                                        coverage.tone === "warning"
-                                            ? "bg-[#faf1e2] text-[#8a5a00]"
-                                            : "bg-gray-100 text-gray-600",
-                                    )}
-                                >
-                                    {coverage.label}
-                                </span>
+                                <HoverBadge
+                                    label={coverage.label}
+                                    note={coverage.note}
+                                    tone={coverage.tone}
+                                />
                             )}
                         </div>
                         {description && <p className="max-w-3xl text-xs leading-relaxed text-gray-500">{description}</p>}
@@ -262,7 +408,7 @@ export type StatTileProps = {
      * counts videos inside projects that are still running, and someone reconciling it
      * against the completed-projects figure needs that available, just not in their face.
      */
-    note?: string;
+    note?: React.ReactNode;
     icon?: React.ReactNode;
     /**
      * Hex colour for the icon chip. Gives a row of tiles distinct identities so they can be
@@ -354,7 +500,7 @@ export function StatTile({
     hero = false,
 }: StatTileProps) {
     return (
-        <Card className="h-full border-gray-200/80 shadow-sm transition-shadow hover:shadow-md">
+        <Card className="h-full border-slate-200/95 bg-white shadow-[0_4px_14px_-4px_rgba(15,23,42,0.08),0_1px_3px_rgba(15,23,42,0.05)] transition-shadow duration-200 hover:shadow-[0_8px_20px_-6px_rgba(15,23,42,0.12)]">
             <CardContent className="p-4">
                 {/* Icon and title sit together as one unit at the top-left, and the title
                     carries real weight.

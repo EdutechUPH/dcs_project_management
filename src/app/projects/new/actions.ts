@@ -37,6 +37,10 @@ export async function createProject(prevState: FormState, formData: FormData): P
     .filter(Boolean);
   const work_scope = rawServices.length > 0 ? rawServices : [...categoryCfg.defaultServices];
 
+  if (work_scope.length === 0) {
+    return { message: 'Please select at least one service.' };
+  }
+
   const term_id = toNullableId(formData.get('term_id'));
   const faculty_id = toNullableId(formData.get('faculty_id'));
   const prodi_id = toNullableId(formData.get('prodi_id'));
@@ -50,6 +54,10 @@ export async function createProject(prevState: FormState, formData: FormData): P
 
   if (categoryCfg.requireAcademicUnit && (!faculty_id || !prodi_id || !lecturer_id)) {
     return { message: 'Please select a faculty, study program, and lecturer.' };
+  }
+
+  if (!categoryCfg.requireAcademicUnit && !faculty_id && !requester_name) {
+    return { message: 'Please select a university unit or academic faculty.' };
   }
 
   const rawDesignTypes = formData

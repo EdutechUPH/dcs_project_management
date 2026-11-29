@@ -13,6 +13,7 @@ import {
     YAxis,
 } from "recharts";
 import { ChartCard, EmptyState, Legend } from "./ui";
+import { InfoFrame, InfoTag } from "@/components/insight/InfoVisuals";
 import { AXIS, INK, SERIES, TOOLTIP_LABEL_STYLE, TOOLTIP_STYLE, truncate } from "./chart-theme";
 import { BarChart3 } from "lucide-react";
 
@@ -61,7 +62,25 @@ export default function PortfolioBreakdown({ data, groupLabel }: Props) {
     return (
         <ChartCard
             title={`Delivery by ${groupLabel}`}
-            titleNote="Sorted by total volume, so the largest groups lead regardless of how complete they are."
+            titleNote={
+                <InfoFrame title="Row ordering">
+                    <div className="space-y-1.5">
+                        <div className="flex items-center gap-2">
+                            <span className="h-2 w-24 rounded-full bg-[#2a78d6]" />
+                            <span className="text-[10.5px] font-medium text-slate-600">Largest volume</span>
+                        </div>
+                        <div className="flex items-center gap-2">
+                            <span className="h-2 w-16 rounded-full bg-[#2a78d6]/70" />
+                            <span className="text-[10.5px] text-slate-400">↓</span>
+                        </div>
+                        <div className="flex items-center gap-2">
+                            <span className="h-2 w-9 rounded-full bg-[#2a78d6]/40" />
+                            <span className="text-[10.5px] text-slate-500">Smallest volume</span>
+                        </div>
+                    </div>
+                    <InfoTag tone="slate">Sorted by total videos, not % complete</InfoTag>
+                </InfoFrame>
+            }
             aside={
                 <Legend
                     items={[

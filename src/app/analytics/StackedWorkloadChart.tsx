@@ -14,6 +14,7 @@ import {
     YAxis,
 } from "recharts";
 import { ChartCard, EmptyState, Legend } from "./ui";
+import { InfoFrame, ScopeVisual, SwatchVisual } from "@/components/insight/InfoVisuals";
 import { AXIS, INK, SERIES, TOOLTIP_LABEL_STYLE, TOOLTIP_STYLE, formatMinutes, truncate } from "./chart-theme";
 import { Users } from "lucide-react";
 
@@ -115,7 +116,18 @@ export default function StackedWorkloadChart({ data, title }: ChartProps) {
     return (
         <ChartCard
             title={title}
-            titleNote="Translation-only work is excluded because it creates no new runtime. Standard video editing (blue), AI video editing (violet), and videos waiting in lecturer review (light blue) are separated by colour."
+            titleNote={
+                <InfoFrame title="Bar segments">
+                    <SwatchVisual
+                        items={[
+                            { color: SERIES[0], label: "Standard" },
+                            { color: SERIES[6], label: "AI video" },
+                            { color: "#93c5fd", label: "In review" },
+                        ]}
+                    />
+                    <ScopeVisual exclude={[{ label: "Translation-only", tone: "muted" }]} />
+                </InfoFrame>
+            }
             footnote={footnote}
             aside={
                 <div className="flex flex-col items-end gap-2">

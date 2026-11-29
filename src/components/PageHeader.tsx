@@ -47,7 +47,7 @@ export function PageHeader({
   return (
     <header
       className={cn(
-        "border-b border-slate-200/85 bg-white print:hidden",
+        "border-b border-slate-200/95 bg-white shadow-[0_1px_2px_rgba(15,23,42,0.03)] print:hidden",
         className,
       )}
     >

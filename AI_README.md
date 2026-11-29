@@ -53,8 +53,10 @@ When a user is assigned to a specific project (`project_assignments` table), the
 - `Graphic Designer`
 - `Live Stream Operator`
 - `Documenter / Photographer`
+- `Presenter / Trainer`
+- `Copywriter`
 
-`roleGroupsForCategory()` in `src/lib/project-categories.ts` surfaces the most relevant roles first for each project category while keeping all roles accessible under "Other roles".
+`roleGroupsForCategory()` in `src/lib/project-categories.ts` dynamically promotes roles matching the project's selected Services (falling back to the category defaults when no services are selected) while keeping all roles accessible under "Other Roles".
 
 ## 4. Detailed Data Structures
 The core PostgreSQL database (Supabase) maps precisely to types found in `src/lib/types.ts`. 
@@ -62,7 +64,7 @@ The core PostgreSQL database (Supabase) maps precisely to types found in `src/li
 ### Supabase Enums
 - **`team_member_role`**: Instructional Designer, Digital Content Specialist
 - **`project_status`** *(Used for Projects & Videos)*: Requested, Scheduled for Taping, Audio Editing, Video Editing, Review, Done, Pending, Cancelled
-- **`project_assignment_role`**: Main Editor / Videographer, Assistant Editor, Assistant Videographer, Sound Engineer, Instructional Designer, Graphic Designer, Live Stream Operator, Documenter / Photographer
+- **`project_assignment_role`**: Main Editor / Videographer, Assistant Editor, Assistant Videographer, Sound Engineer, Instructional Designer, Graphic Designer, Live Stream Operator, Documenter / Photographer, Presenter / Trainer, Copywriter
 - **`user_role`**: Admin, Instructional Designer, Digital Content Specialist
 
 Key interfaces include:
@@ -87,7 +89,7 @@ export interface Project {
   prodi_id: number | null;
   lecturer_id: number | null;
   project_type?: string | null;       // Legacy synced field ('Taping and Editing', 'Animation', 'Translation', or category name)
-  project_category?: string | null;   // 'Course Video' | 'Video Chapel' | 'Podcast' | 'Workshop' | 'Event Documentation' | 'Graphic Design'
+  project_category?: string | null;   // 'Course Video' | 'Video Chapel' | 'Podcast' | 'Workshop' | 'Event Documentation' | 'Graphic Design' | 'Social Media' | 'Other DCS Projects'
   work_scope?: string[] | null;       // Multi-select services (TEXT[]) from WORK_SERVICE_VALUES
   requester_name?: string | null;     // Optional unit/organizer/host for non-course projects
   taping_date?: string | null;        // Optional event/recording/chapel date
@@ -515,14 +517,14 @@ one map per sheet, biggest first, never cycling the palette.
 
 | Column / enum | Purpose |
 |---|---|
-| `projects.project_category` (`TEXT`, default `'Course Video'`) | Curated in `src/lib/project-categories.ts`: `Course Video`, `Video Chapel`, `Podcast`, `Workshop`, `Event Documentation`, `Graphic Design`, `Social Media`. |
+| `projects.project_category` (`TEXT`, default `'Course Video'`) | Curated in `src/lib/project-categories.ts`: `Course Video`, `Video Chapel`, `Podcast`, `Workshop`, `Event Documentation`, `Graphic Design`, `Social Media`, `Other DCS Projects`. |
 | `projects.work_scope` (`TEXT[]`, default `ARRAY['Taping', 'Video Editing']`) | Multi-select services: `Taping`, `Video Editing`, `AI Video Editing`, `Audio Editing`, `Animation`, `Translation`, `Live Streaming`, `Event Documentation`, `Graphic Design`, `Materials Preparation`, `Presenting`, `Copywriting`. |
 | `projects.requester_name` (`TEXT`, nullable) | Optional organizer/unit/host for non-course projects where Faculty/Prodi/Lecturer are optional. |
 | `profiles.default_project_role` (`project_assignment_role`, nullable) | Optional sole-specialist tag (`db_schema_default_project_role.sql`, editable in `/admin/users`). Auto-suggests that person on `/projects/new` for matching services ONLY when exactly 1 staff member holds that specialty (0 or 2+ = no default). |
 | `design_types` table + `projects.design_types` (`TEXT[]`) + `projects.design_specs` (`JSONB`) | Admin-editable Graphic Design subcategories (`db_schema_design_types.sql`, managed in `/admin/design-types`) + flexible design brief specs (`output_medium`, `dimensions`, `deliverable_count`, `target_channel`, `reference_url`, `copy_notes`). On `/projects/new`, the **Graphic Design** card replaces **Videos** when pure Graphic Design is chosen (or sits alongside it for multi-service projects like Podcast). |
 | `university_units` table & `lecturer_unit_join` | Admin-managed non-faculty UPH units (`db_schema_university_units.sql`, `/admin/university-units`), kept separate from academic `faculties`. `lecturer_unit_join` (`db_schema_lecturer_units.sql`) links people in the unified `lecturers` directory many-to-many with `university_units` so one person can belong to both Faculties and University Units without duplicates; unit requests store the unit name in `projects.requester_name` and optional requesting contact in `projects.lecturer_id`. |
 | `profiles.is_active` & `lecturers.is_active` (`BOOLEAN NOT NULL DEFAULT TRUE`) | Forward-only soft deactivation (`db_schema_soft_deactivation.sql`). Deactivated staff are blocked in `src/middleware.ts` (`/account-disabled`), cleared of `default_project_role`, and hidden from future pickers; archived lecturers are hidden from future pickers — while 100% of historical projects, videos, feedback, Analytics, and Reports stay intact. |
-| `project_assignment_role` additions | `Graphic Designer`, `Live Stream Operator`, `Documenter / Photographer`. |
+| `project_assignment_role` additions | `Graphic Designer`, `Live Stream Operator`, `Documenter / Photographer` (`db_schema_project_categories.sql`), plus `Presenter / Trainer`, `Copywriter` (`db_schema_additional_roles.sql`). |
 
 ### Rules to preserve
 1. **Curated in code, not in an admin table.** Each category drives adaptive form requirements, smart role recommendations (`roleGroupsForCategory`), and reporting behaviour.

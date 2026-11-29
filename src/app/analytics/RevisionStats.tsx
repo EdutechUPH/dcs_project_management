@@ -3,6 +3,11 @@
 
 import { RotateCcw, CheckCircle2, Repeat } from "lucide-react";
 import { StatTile } from "./ui";
+import {
+  FormulaVisual,
+  InfoFrame,
+  ScopeVisual,
+} from "@/components/insight/InfoVisuals";
 import { SERIES } from "./chart-theme";
 
 type Props = {
@@ -50,9 +55,14 @@ export default function RevisionStats({
             : "No finished videos in scope yet"
         }
         note={
-          totalCompleted > 0
-            ? "A video counts as first-pass when no external lecturer or requester revision was logged against it. Internal Instructional Designer QC notes are tracked separately so pre-delivery reviews never penalize first-pass approval."
-            : undefined
+          totalCompleted > 0 ? (
+            <InfoFrame title="First-pass rule">
+              <ScopeVisual
+                include={[{ label: "0 external revisions", tone: "emerald" }]}
+                exclude={[{ label: "Internal ID QC notes", tone: "muted" }]}
+              />
+            </InfoFrame>
+          ) : undefined
         }
       />
 
@@ -66,7 +76,14 @@ export default function RevisionStats({
             ? `Across ${videosWithRevision} ${videosWithRevision === 1 ? "video" : "videos"} · +${internalRevisionRequests} internal ID`
             : `Across ${videosWithRevision} ${videosWithRevision === 1 ? "video" : "videos"}`
         }
-        note={'Counts external Lecturer / Requester "Revision Requested" rounds. Internal Instructional Designer feedback rounds are counted separately so internal QC does not inflate external rework.'}
+        note={
+          <InfoFrame title="Feedback attribution">
+            <ScopeVisual
+              include={[{ label: "Lecturer / Requester", tone: "orange" }]}
+              exclude={[{ label: "Internal ID QC (separate)", tone: "muted" }]}
+            />
+          </InfoFrame>
+        }
       />
 
       <StatTile
@@ -80,9 +97,17 @@ export default function RevisionStats({
             : `Among the ${videosWithRevision} revised ${videosWithRevision === 1 ? "video" : "videos"}`
         }
         note={
-          roundsPerRevised == null
-            ? undefined
-            : "How many times a video comes back once it comes back at all — the cost of a miss, kept separate from how often one happens. Videos approved first time are excluded, so this never dilutes towards 1.0."
+          roundsPerRevised == null ? undefined : (
+            <InfoFrame title="Rework depth">
+              <FormulaVisual
+                left="Revision rounds"
+                right="Revised videos"
+                leftTone="violet"
+                rightTone="slate"
+              />
+              <ScopeVisual exclude={[{ label: "First-pass approvals", tone: "muted" }]} />
+            </InfoFrame>
+          )
         }
       />
     </div>

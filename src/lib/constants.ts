@@ -9,6 +9,8 @@ export const PROJECT_ROLES = [
   'Graphic Designer',
   'Live Stream Operator',
   'Documenter / Photographer',
+  'Presenter / Trainer',
+  'Copywriter',
 ] as const;
 
 export type ProjectRole = (typeof PROJECT_ROLES)[number];

@@ -39,13 +39,13 @@ export default function RootLayout({
             height flex layout with its own scroll container — right for a screen, but on
             paper it clips the document to one viewport and prints the scrollbar track with
             it. globals.css unwinds both under @media print. */}
-        <div className="app-shell relative flex h-screen overflow-hidden bg-[#f6f8fb]">
+        <div className="app-shell relative flex h-screen overflow-hidden bg-[#edf1f7]">
           <Sidebar /> {/* Desktop Sidebar (hidden on mobile) */}
           <div className="app-scroll flex h-full w-full flex-1 flex-col overflow-y-auto">
             {/* In flow rather than floating, and inside the scroll container so `sticky`
                 resolves against it. */}
             <MobileHeader />
-            <main className="flex-1 bg-[#f6f8fb]">{children}</main>
+            <main className="flex-1 bg-[#edf1f7]">{children}</main>
           </div>
         </div>
         <div className="print:hidden">

@@ -16,6 +16,12 @@ import {
     UserX,
 } from "lucide-react";
 import { InfoNote } from "@/components/insight/primitives";
+import {
+    FlowVisual,
+    InfoFrame,
+    InfoTag,
+    ScopeVisual,
+} from "@/components/insight/InfoVisuals";
 import { OutOfYearPill, type OutOfYearTerm } from "@/components/insight/OutOfYearPill";
 import { STATUS } from "@/components/insight/tokens";
 import { cn } from "@/lib/utils";
@@ -60,10 +66,45 @@ type Props = {
 type MetricBadgeTone = "critical" | "warning" | "serious" | "good";
 
 const METRIC_BADGE_CLASS: Record<MetricBadgeTone, string> = {
-    critical: "border-rose-200/90 bg-rose-50 text-[#b32f2f]",
-    warning: "border-amber-200/90 bg-amber-50 text-[#9a6300]",
-    serious: "border-orange-200/90 bg-orange-50 text-orange-800",
-    good: "border-emerald-200/90 bg-emerald-50 text-emerald-700",
+    critical: "border-rose-200/95 bg-white text-[#b91c1c] shadow-2xs",
+    warning: "border-amber-200/95 bg-white text-[#9a5b00] shadow-2xs",
+    serious: "border-orange-200/95 bg-white text-orange-800 shadow-2xs",
+    good: "border-emerald-200/95 bg-white text-emerald-700 shadow-2xs",
+};
+
+const COLUMN_TONE_STYLES: Record<
+    MetricBadgeTone,
+    {
+        card: string;
+        headerBorder: string;
+        countPill: string;
+        rowHover: string;
+    }
+> = {
+    critical: {
+        card: "border-rose-200/90 bg-rose-50/55",
+        headerBorder: "border-rose-200/75",
+        countPill: "bg-rose-100/90 text-[#b91c1c] ring-1 ring-rose-200/80",
+        rowHover: "hover:bg-white/90 hover:shadow-[0_1px_2px_rgba(15,23,42,0.05)]",
+    },
+    warning: {
+        card: "border-amber-200/90 bg-amber-50/55",
+        headerBorder: "border-amber-200/75",
+        countPill: "bg-amber-100/90 text-[#9a5b00] ring-1 ring-amber-200/85",
+        rowHover: "hover:bg-white/90 hover:shadow-[0_1px_2px_rgba(15,23,42,0.05)]",
+    },
+    serious: {
+        card: "border-orange-200/90 bg-orange-50/55",
+        headerBorder: "border-orange-200/75",
+        countPill: "bg-orange-100/90 text-orange-800 ring-1 ring-orange-200/85",
+        rowHover: "hover:bg-white/90 hover:shadow-[0_1px_2px_rgba(15,23,42,0.05)]",
+    },
+    good: {
+        card: "border-emerald-200/90 bg-emerald-50/55",
+        headerBorder: "border-emerald-200/75",
+        countPill: "bg-emerald-100/90 text-emerald-800 ring-1 ring-emerald-200/85",
+        rowHover: "hover:bg-white/90 hover:shadow-[0_1px_2px_rgba(15,23,42,0.05)]",
+    },
 };
 
 type Row = {
@@ -84,7 +125,8 @@ type ColumnSpec = {
     countUnit: string;
     tone: string;
     badgeTone: MetricBadgeTone;
-    note?: string;
+    note?: React.ReactNode;
+    noteLabel?: string;
     rows: Row[];
 };
 
@@ -100,43 +142,56 @@ function ActionColumn({
     const [expanded, setExpanded] = useState(false);
     const visible = expanded ? spec.rows : spec.rows.slice(0, PREVIEW_COUNT);
     const hidden = spec.rows.length - visible.length;
+    const tone = COLUMN_TONE_STYLES[spec.badgeTone];
 
     return (
-        <div className={cn("group/col min-w-0", className)}>
-            <div className="flex items-center justify-between gap-2">
+        <div
+            className={cn(
+                "group/col flex min-w-0 flex-col rounded-xl border p-3.5",
+                tone.card,
+                className,
+            )}
+        >
+            <div className={cn("flex items-center justify-between gap-2 border-b pb-2.5", tone.headerBorder)}>
                 <div className="flex min-w-0 items-center gap-2">
                     <span className="shrink-0" style={{ color: spec.tone }}>
                         {spec.icon}
                     </span>
-                    <h4 className="truncate text-[13px] font-semibold text-slate-800">
+                    <h4 className="truncate text-[13px] font-semibold text-slate-900">
                         {spec.title}
                     </h4>
                     {spec.note && (
                         <InfoNote
                             note={spec.note}
-                            className="opacity-45 transition-opacity duration-150 group-hover/col:opacity-100 focus:opacity-100"
+                            ariaLabel={spec.noteLabel}
+                            className="opacity-60 transition-opacity duration-150 group-hover/col:opacity-100 focus:opacity-100"
                         />
                     )}
                 </div>
                 <span
-                    className="shrink-0 whitespace-nowrap text-[13px] font-semibold tabular-nums"
-                    style={{ color: spec.tone }}
+                    className={cn(
+                        "shrink-0 whitespace-nowrap rounded-full px-2 py-0.5 text-[11.5px] font-semibold tabular-nums",
+                        tone.countPill,
+                    )}
                 >
                     {spec.count}{" "}
-                    <span className="text-[12px] font-medium">
+                    <span className="font-medium">
                         {spec.countUnit}
                         {spec.count === 1 ? "" : "s"}
                     </span>
                 </span>
             </div>
 
-            <div className="mt-2.5 space-y-1">
+            <div className="mt-2 space-y-1">
                 {visible.map(row => (
                     <Link
                         key={row.key}
                         href={row.href}
                         title={`${row.title}${row.detail ? ` — ${row.detail}` : ""}`}
-                        className="-mx-2 flex items-start gap-2.5 rounded-lg px-2 py-1.5 transition-colors duration-150 hover:bg-slate-100/80"
+                        className={cn(
+                            "-mx-1.5 flex items-start gap-2.5 rounded-lg px-2 py-1.5 transition-all duration-150",
+                            tone.rowHover,
+                        )}
                     >
                         <span
                             title={row.metricHint}
@@ -149,13 +204,13 @@ function ActionColumn({
                         </span>
                         <span className="min-w-0 flex-1">
                             <span className="flex items-center gap-1.5">
-                                <span className="truncate text-[13px] font-medium leading-snug text-slate-800">
+                                <span className="truncate text-[13px] font-medium leading-snug text-slate-900">
                                     {row.title}
                                 </span>
                                 {row.badge}
                             </span>
                             {row.detail && (
-                                <span className="mt-0.5 block truncate text-[11.5px] leading-snug text-slate-500">
+                                <span className="mt-0.5 block truncate text-[11.5px] leading-snug text-slate-600">
                                     {row.detail}
                                 </span>
                             )}
@@ -167,7 +222,7 @@ function ActionColumn({
                     <button
                         type="button"
                         onClick={() => setExpanded(v => !v)}
-                        className="-mx-2 cursor-pointer rounded-lg px-2 py-1 text-[12px] font-medium text-[color:var(--brand-ink)] transition-colors duration-150 hover:bg-[var(--brand-soft)]"
+                        className="-mx-1.5 cursor-pointer rounded-lg px-2 py-1 text-[12px] font-semibold text-[color:var(--brand-ink)] transition-colors duration-150 hover:bg-white/80"
                     >
                         {expanded ? "Show fewer" : `Show all ${spec.rows.length}`}
                     </button>
@@ -257,7 +312,22 @@ export default function NeedsAttention({
             tone: STATUS.critical,
             badgeTone: "critical",
             rows: overdueRows,
-            note: "Ongoing projects with unfinished team-owed work past its deadline. Videos already sent to a lecturer for review or 100% approved are not counted as overdue.",
+            noteLabel: "What counts as Overdue",
+            note: (
+                <InfoFrame title="Past deadline & team-owed">
+                    <ScopeVisual
+                        include={[
+                            { label: "Requested", tone: "rose" },
+                            { label: "Taping", tone: "rose" },
+                            { label: "Editing", tone: "rose" },
+                        ]}
+                        exclude={[
+                            { label: "In Review", tone: "muted" },
+                            { label: "100% Approved", tone: "muted" },
+                        ]}
+                    />
+                </InfoFrame>
+            ),
         });
     }
 
@@ -271,10 +341,23 @@ export default function NeedsAttention({
             tone: STATUS.warning,
             badgeTone: "warning",
             rows: reviewRows,
-            note:
-                reviewUndated > 0
-                    ? `Videos handed to a lecturer and not yet approved or sent back, grouped by course. ${reviewUndated} ${reviewUndated === 1 ? "video was" : "videos were"} handed off before delivery dates were tracked.`
-                    : "Videos handed to a lecturer and not yet approved or sent back, grouped by course.",
+            noteLabel: "What is Waiting on lecturer review",
+            note: (
+                <InfoFrame title="Review hand-off">
+                    <FlowVisual
+                        steps={[
+                            { label: "DCS Done", tone: "slate" },
+                            { label: "With Lecturer", tone: "amber" },
+                            { label: "By Course", tone: "blue" },
+                        ]}
+                    />
+                    {reviewUndated > 0 && (
+                        <InfoTag tone="amber">
+                            {reviewUndated} {reviewUndated === 1 ? "video" : "videos"} sent before delivery dates were tracked
+                        </InfoTag>
+                    )}
+                </InfoFrame>
+            ),
         });
     }
 
@@ -282,16 +365,28 @@ export default function NeedsAttention({
         activeColumns.push({
             id: "unassigned",
             icon: <UserX className="h-4 w-4" />,
-            title: "No main editor",
+            title: "No video editor",
             count: unassignedTotal,
             countUnit: "video",
             tone: STATUS.serious,
             badgeTone: "serious",
             rows: unassignedRows,
-            note:
-                inheritedEditorVideos > 0
-                    ? `Separately, ${inheritedEditorVideos} ${inheritedEditorVideos === 1 ? "video uses" : "videos use"} the project's main editor rather than naming one per video.`
-                    : undefined,
+            noteLabel: "Unassigned videos",
+            note: (
+                <InfoFrame title="Missing editor">
+                    <FlowVisual
+                        steps={[
+                            { label: "Video", tone: "slate" },
+                            { label: "No editor set", tone: "orange" },
+                        ]}
+                    />
+                    {inheritedEditorVideos > 0 && (
+                        <InfoTag tone="slate">
+                            {inheritedEditorVideos} other {inheritedEditorVideos === 1 ? "video inherits" : "videos inherit"} the project’s lead editor
+                        </InfoTag>
+                    )}
+                </InfoFrame>
+            ),
         });
     }
 
@@ -308,7 +403,18 @@ export default function NeedsAttention({
             tone: STATUS.good,
             badgeTone: "good",
             rows: readyRows,
-            note: "Every video in these courses is approved. Send the lecturer feedback form or mark the project Done.",
+            noteLabel: "What is Ready to close",
+            note: (
+                <InfoFrame title="Final step">
+                    <FlowVisual
+                        steps={[
+                            { label: "All videos ✓", tone: "emerald" },
+                            { label: "Send feedback", tone: "blue" },
+                            { label: "Mark Done", tone: "emerald" },
+                        ]}
+                    />
+                </InfoFrame>
+            ),
         });
     }
 
@@ -323,35 +429,47 @@ export default function NeedsAttention({
         activeColumns.length === 1
             ? "grid-cols-1"
             : activeColumns.length === 2
-                ? "grid-cols-1 md:grid-cols-2 md:divide-x md:divide-slate-200/80"
-                : "grid-cols-1 md:grid-cols-3 md:divide-x md:divide-slate-200/80";
+                ? "grid-cols-1 md:grid-cols-2"
+                : "grid-cols-1 md:grid-cols-3";
 
     return (
         <section
             aria-label="Needs attention"
-            className="group/panel overflow-hidden rounded-2xl border border-slate-200/90 bg-white shadow-[0_1px_2px_rgba(15,23,42,0.04)]"
+            className="group/panel overflow-hidden rounded-2xl border border-slate-200/95 bg-white shadow-[0_4px_14px_-4px_rgba(15,23,42,0.08),0_1px_3px_rgba(15,23,42,0.05)]"
         >
             {/* Slim triage header bar */}
-            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 px-5 py-3">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200/85 bg-slate-100/75 px-5 py-3">
                 <div className="flex flex-wrap items-center gap-2.5">
                     <h2 className="font-display text-[15px] font-semibold tracking-tight text-slate-900">
                         Needs attention
                     </h2>
                     <InfoNote
-                        note="Ongoing projects only. Completed, pending, and cancelled work is excluded."
-                        className="opacity-45 transition-opacity duration-150 group-hover/panel:opacity-100 focus:opacity-100"
+                        ariaLabel="Projects included in Needs attention"
+                        note={
+                            <InfoFrame title="Projects checked">
+                                <ScopeVisual
+                                    include={[{ label: "Ongoing", tone: "blue" }]}
+                                    exclude={[
+                                        { label: "Completed", tone: "muted" },
+                                        { label: "Pending", tone: "muted" },
+                                        { label: "Cancelled", tone: "muted" },
+                                    ]}
+                                />
+                            </InfoFrame>
+                        }
+                        className="opacity-60 transition-opacity duration-150 group-hover/panel:opacity-100 focus:opacity-100"
                     />
 
                     {nothingToDo ? (
                         <span
-                            className="inline-flex items-center gap-1.5 text-[12.5px] font-medium"
+                            className="inline-flex items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-0.5 text-[12px] font-medium"
                             style={{ color: STATUS.good }}
                         >
                             <CheckCircle2 className="h-3.5 w-3.5" />
                             All clear — nothing overdue, in review, or unassigned
                         </span>
                     ) : collapsed ? (
-                        <span className="text-[12.5px] tabular-nums text-slate-500">
+                        <span className="text-[12.5px] tabular-nums text-slate-600">
                             {overdue.length} overdue · {reviewVideoCount} in review
                             {unassignedTotal > 0 && ` · ${unassignedTotal} unassigned`}
                             {readyToClose.length > 0 && ` · ${readyToClose.length} ready to close`}
@@ -362,7 +480,7 @@ export default function NeedsAttention({
                                 {clearChecks.map(label => (
                                     <span
                                         key={label}
-                                        className="inline-flex items-center gap-1 text-[12px] font-medium text-emerald-700"
+                                        className="inline-flex items-center gap-1 rounded-full border border-emerald-200/90 bg-emerald-50 px-2.5 py-0.5 text-[11.5px] font-medium text-emerald-700"
                                     >
                                         <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
                                         {label}
@@ -377,7 +495,7 @@ export default function NeedsAttention({
                     <button
                         type="button"
                         onClick={() => setCollapsed(v => !v)}
-                        className="inline-flex cursor-pointer items-center gap-1 rounded-md px-2 py-1 text-[12px] font-medium text-slate-500 transition-colors duration-150 hover:bg-slate-100 hover:text-slate-800"
+                        className="inline-flex cursor-pointer items-center gap-1 rounded-md px-2 py-1 text-[12px] font-medium text-slate-600 transition-colors duration-150 hover:bg-slate-200/70 hover:text-slate-900"
                     >
                         {collapsed ? (
                             <>
@@ -395,17 +513,12 @@ export default function NeedsAttention({
             </div>
 
             {!collapsed && !nothingToDo && (
-                <div className="px-5 py-4">
-                    <div className={cn("grid gap-6 md:gap-0", gridClass)}>
-                        {activeColumns.map((spec, idx) => (
+                <div className="p-4">
+                    <div className={cn("grid gap-3.5", gridClass)}>
+                        {activeColumns.map(spec => (
                             <ActionColumn
                                 key={spec.id}
                                 spec={spec}
-                                className={cn(
-                                    idx === 0 && activeColumns.length > 1 && "md:pr-6",
-                                    idx > 0 && idx < activeColumns.length - 1 && "md:px-6",
-                                    idx === activeColumns.length - 1 && activeColumns.length > 1 && "md:pl-6",
-                                )}
                             />
                         ))}
                     </div>

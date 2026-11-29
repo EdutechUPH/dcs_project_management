@@ -399,7 +399,7 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
   // --- MAIN DATA QUERY ---
   let query = supabase
     .from('projects')
-    .select('*, created_at, due_date, lecturers(name), prodi(name), videos(*, profiles(full_name)), project_assignments(*, profiles(full_name)), feedback_submission(submitted_at)', { count: 'exact' });
+    .select('*, created_at, due_date, lecturers(name), faculties(name), prodi(name), videos(*, profiles(full_name)), project_assignments(*, profiles(full_name)), feedback_submission(submitted_at)', { count: 'exact' });
 
   // 1. Text Search
   if (resolvedSearchParams.query) {

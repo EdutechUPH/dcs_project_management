@@ -4,6 +4,11 @@
 import { Table, TableBody, TableCell, TableFooter, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { CalendarClock } from "lucide-react";
 import { ChartCard, EmptyState } from "./ui";
+import {
+    FallbackVisual,
+    InfoFrame,
+    TimelineVisual,
+} from "@/components/insight/InfoVisuals";
 import { STATUS } from "./chart-theme";
 
 export type OnTimeEntry = {
@@ -81,7 +86,19 @@ export default function OnTimeDeliveryTable({ data, deadlineChanges }: Props) {
     return (
         <ChartCard
             title="On-time delivery"
-            titleNote="A video is on time if it reached the lecturer on or before its deadline — the video's own due date where one is set, otherwise the project's. Delivery means the first hand-off; later revision rounds do not reset it."
+            titleNote={
+                <InfoFrame title="On-time check">
+                    <TimelineVisual
+                        start="1st hand-off"
+                        end="Deadline"
+                        spanLabel="on or before"
+                        tone="emerald"
+                        startTone="blue"
+                        endTone="emerald"
+                    />
+                    <FallbackVisual primary="Video due date" fallback="Project due date" />
+                </InfoFrame>
+            }
             aside={
                 teamRate !== null ? (
                     <div className="text-right">

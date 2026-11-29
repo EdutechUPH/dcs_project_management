@@ -12,6 +12,7 @@ import {
     YAxis,
 } from "recharts";
 import { ChartCard } from "./ui";
+import { FlowVisual, InfoFrame } from "@/components/insight/InfoVisuals";
 import { AXIS, INK, SERIES, TOOLTIP_LABEL_STYLE, TOOLTIP_STYLE } from "./chart-theme";
 
 type TrendData = {
@@ -33,7 +34,16 @@ export default function SatisfactionTrend({ data, title }: ChartProps) {
     return (
         <ChartCard
             title={title}
-            titleNote="Plotted by the date each lecturer submitted the feedback form, averaging all five rated categories so it matches the headline Avg. satisfaction tile."
+            titleNote={
+                <InfoFrame title="Weekly points">
+                    <FlowVisual
+                        steps={[
+                            { label: "Form submitted", tone: "blue" },
+                            { label: "5-category mean", tone: "emerald" },
+                        ]}
+                    />
+                </InfoFrame>
+            }
             // Mean and drift are the shape of the line. What the line cannot say is that
             // its gaps are absences rather than zeroes.
             coverage={{

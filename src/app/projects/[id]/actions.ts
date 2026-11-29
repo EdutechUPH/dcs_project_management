@@ -39,6 +39,9 @@ export async function updateProjectDetails(projectId: number, formData: FormData
     .map(v => String(v).trim())
     .filter(Boolean);
   const work_scope = rawServices.length > 0 ? rawServices : [...categoryCfg.defaultServices];
+  if (work_scope.length === 0) {
+    return { error: 'Please select at least one service.' };
+  }
   const rawTapingDate = (formData.get('taping_date') as string | null)?.trim() || null;
 
   const rawDesignTypes = formData
@@ -75,11 +78,16 @@ export async function updateProjectDetails(projectId: number, formData: FormData
   const prodi_id = toNullableId(formData.get('prodi_id'));
   const lecturer_id = toNullableId(formData.get('lecturer_id'));
 
+  const requester_name = ((formData.get('requester_name') as string | null) ?? '').trim() || null;
+
   if (!course_name || !term_id) {
     return { error: 'Please fill in the project title and academic term.' };
   }
   if (categoryCfg.requireAcademicUnit && (!faculty_id || !prodi_id || !lecturer_id)) {
     return { error: 'Please select a faculty, study program, and lecturer for this category.' };
+  }
+  if (!categoryCfg.requireAcademicUnit && !faculty_id && !requester_name) {
+    return { error: 'Please select a university unit or academic faculty.' };
   }
 
   const baseProjectData = {
@@ -87,7 +95,7 @@ export async function updateProjectDetails(projectId: number, formData: FormData
     project_category,
     work_scope,
     project_type: deriveLegacyProjectType(project_category, work_scope),
-    requester_name: (formData.get('requester_name') as string | null)?.trim() || null,
+    requester_name,
     taping_date: rawTapingDate ? new Date(`${rawTapingDate}T00:00:00`).toISOString() : null,
     term_id,
     faculty_id,

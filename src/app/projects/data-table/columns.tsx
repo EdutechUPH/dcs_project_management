@@ -76,11 +76,28 @@ export const columns: ColumnDef<Project>[] = [
     },
     {
         id: "study_program",
-        accessorFn: (row) => row.prodi?.name,
-        header: "Study Program",
-        cell: ({ row }) => (
-            <div className="max-w-[200px] truncate text-sm text-gray-600">{row.original.prodi?.name ?? '—'}</div>
-        ),
+        accessorFn: (row) => row.prodi?.name || row.faculties?.name || row.requester_name,
+        header: "Program / Unit",
+        cell: ({ row }) => {
+            const project = row.original
+            const label =
+                project.prodi?.name ||
+                project.faculties?.name ||
+                project.requester_name?.trim() ||
+                null
+            if (!label) {
+                return (
+                    <span className="inline-flex items-center rounded-md border border-amber-200 bg-amber-50 px-2 py-0.5 text-[11px] font-semibold text-amber-800">
+                        Missing unit
+                    </span>
+                )
+            }
+            return (
+                <div className="max-w-[200px] truncate text-sm text-gray-600" title={label}>
+                    {label}
+                </div>
+            )
+        },
     },
     {
         id: "main_editor",

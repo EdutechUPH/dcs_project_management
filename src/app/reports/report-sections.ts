@@ -34,6 +34,8 @@ export const REPORT_PROJECT_ROLES = [
     'Graphic Designer',
     'Live Stream Operator',
     'Documenter / Photographer',
+    'Presenter / Trainer',
+    'Copywriter',
 ] as const;
 
 export function countMemberSheets({

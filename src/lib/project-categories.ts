@@ -17,6 +17,7 @@ export const PROJECT_CATEGORY_VALUES = [
   'Event Documentation',
   'Graphic Design',
   'Social Media',
+  'Other DCS Projects',
 ] as const;
 
 export type ProjectCategory = (typeof PROJECT_CATEGORY_VALUES)[number];
@@ -171,6 +172,7 @@ export const CATEGORY_CONFIGS: readonly CategoryConfig[] = [
     videosRequired: false,
     showLecturerFeedbackByDefault: false,
     recommendedRoles: [
+      'Presenter / Trainer',
       'Instructional Designer',
       'Documenter / Photographer',
       'Main Editor / Videographer',
@@ -227,6 +229,7 @@ export const CATEGORY_CONFIGS: readonly CategoryConfig[] = [
     showLecturerFeedbackByDefault: false,
     recommendedRoles: [
       'Graphic Designer',
+      'Copywriter',
       'Main Editor / Videographer',
       'Assistant Editor',
     ],
@@ -253,6 +256,7 @@ export const CATEGORY_CONFIGS: readonly CategoryConfig[] = [
     showLecturerFeedbackByDefault: false,
     recommendedRoles: [
       'Main Editor / Videographer',
+      'Copywriter',
       'Graphic Designer',
       'Assistant Editor',
       'Documenter / Photographer',
@@ -260,6 +264,36 @@ export const CATEGORY_CONFIGS: readonly CategoryConfig[] = [
     ],
     badgeClass: 'border-cyan-200 bg-cyan-50 text-cyan-800',
     dotClass: 'bg-cyan-600',
+  },
+  {
+    value: 'Other DCS Projects',
+    label: 'Other DCS Projects',
+    shortLabel: 'Other DCS',
+    description: 'Grant videos, profile videos, or other one-off DCS requests',
+    titleLabel: 'Project Title',
+    titlePlaceholder: 'e.g. Grant Video – Innovation Fund 2026',
+    requireAcademicUnit: false,
+    showRequesterField: true,
+    requesterLabel: 'Unit / Organization',
+    requesterPlaceholder: 'e.g. Research & Grant Office, Registrar Office',
+    showEventDate: false,
+    eventDateLabel: 'Event Date',
+    defaultServices: [],
+    defaultVideoCount: 0,
+    videosRequired: false,
+    showLecturerFeedbackByDefault: false,
+    recommendedRoles: [
+      'Main Editor / Videographer',
+      'Assistant Editor',
+      'Assistant Videographer',
+      'Sound Engineer',
+      'Graphic Designer',
+      'Instructional Designer',
+      'Presenter / Trainer',
+      'Copywriter',
+    ],
+    badgeClass: 'border-teal-200 bg-teal-50 text-teal-800',
+    dotClass: 'bg-teal-500',
   },
 ];
 
@@ -338,12 +372,62 @@ export function deriveLegacyProjectType(
   return category;
 }
 
-/** Split all project roles into category-recommended vs. other roles for smart pickers. */
+/**
+ * Service -> Recommended project roles map.
+ * Used so the Team Member role dropdown dynamically surfaces the exact roles needed
+ * for whichever services are ticked above (while keeping every other role accessible).
+ */
+export const SERVICE_RECOMMENDED_ROLES: Record<WorkService, readonly ProjectRole[]> = {
+  Taping: ['Main Editor / Videographer', 'Assistant Videographer', 'Sound Engineer'],
+  'Video Editing': ['Main Editor / Videographer', 'Assistant Editor'],
+  'AI Video Editing': ['Main Editor / Videographer', 'Assistant Editor'],
+  'Audio Editing': ['Sound Engineer'],
+  Animation: ['Main Editor / Videographer', 'Assistant Editor'],
+  Translation: ['Main Editor / Videographer', 'Assistant Editor'],
+  'Live Streaming': ['Live Stream Operator', 'Assistant Videographer', 'Sound Engineer'],
+  'Event Documentation': ['Documenter / Photographer', 'Assistant Videographer'],
+  'Graphic Design': ['Graphic Designer'],
+  'Materials Preparation': ['Instructional Designer', 'Graphic Designer'],
+  Presenting: ['Presenter / Trainer', 'Instructional Designer'],
+  Copywriting: ['Copywriter', 'Instructional Designer'],
+};
+
+/**
+ * Split all project roles into recommended vs. other roles for smart pickers.
+ * When `workScope` has selected services, recommendations react dynamically to those
+ * services (keeping Instructional Designer up front for Course Video); when empty,
+ * falls back to the category's default recommendations.
+ */
 export function roleGroupsForCategory(
   category: string | null | undefined,
   allRoles: readonly ProjectRole[],
+  workScope?: readonly string[],
 ): { recommended: ProjectRole[]; other: ProjectRole[] } {
   const cfg = getCategoryConfig(category);
+
+  if (workScope && workScope.length > 0) {
+    const recSet = new Set<ProjectRole>();
+    if (cfg.value === 'Course Video') {
+      recSet.add('Instructional Designer');
+    }
+    for (const service of workScope) {
+      const matched = SERVICE_RECOMMENDED_ROLES[service as WorkService];
+      if (!matched) continue;
+      for (const role of matched) recSet.add(role);
+    }
+    if (recSet.size > 0) {
+      // Preserve a clean, predictable display order: category-preferred roles first, then any additional matched roles.
+      const ordered = [
+        ...cfg.recommendedRoles.filter(r => recSet.has(r)),
+        ...allRoles.filter(r => recSet.has(r) && !cfg.recommendedRoles.includes(r)),
+      ];
+      return {
+        recommended: ordered,
+        other: allRoles.filter(r => !recSet.has(r)),
+      };
+    }
+  }
+
   const recSet = new Set<ProjectRole>(cfg.recommendedRoles);
   return {
     recommended: cfg.recommendedRoles,

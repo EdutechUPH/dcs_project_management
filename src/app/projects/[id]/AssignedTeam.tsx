@@ -34,6 +34,7 @@ type Workload = {
 type AssignedTeamProps = {
   projectId: number;
   projectCategory?: string | null;
+  workScope?: string[];
   assignments: Assignment[];
   profiles: Profile[];
   workloadData: Workload[];
@@ -56,6 +57,7 @@ function getInitials(name: string) {
 export default function AssignedTeam({
   projectId,
   projectCategory,
+  workScope,
   assignments,
   profiles,
   workloadData,
@@ -63,8 +65,8 @@ export default function AssignedTeam({
 }: AssignedTeamProps) {
   const categoryCfg = getCategoryConfig(projectCategory);
   const roleGroups = useMemo(
-    () => roleGroupsForCategory(projectCategory, PROJECT_ROLES),
-    [projectCategory],
+    () => roleGroupsForCategory(projectCategory, PROJECT_ROLES, workScope),
+    [projectCategory, workScope],
   );
   const assignMemberWithId = assignTeamMember.bind(null, projectId);
   const [state, formAction] = useActionState(assignMemberWithId, initialState);
@@ -314,14 +316,16 @@ export default function AssignedTeam({
                 </SelectTrigger>
                 <SelectContent>
                   <SelectGroup>
-                    <SelectLabel className="border-b border-blue-100 bg-blue-50/60 font-bold text-blue-800">
-                      Recommended for {categoryCfg.shortLabel}
+                    <SelectLabel className="border-b border-blue-100 bg-blue-50/60 py-1 font-bold text-blue-800">
+                      {workScope && workScope.length > 0
+                        ? 'Recommended for selected services'
+                        : `Recommended for ${categoryCfg.shortLabel}`}
                     </SelectLabel>
                     {roleGroups.recommended.map(role => (
                       <SelectItem
                         key={role}
                         value={role}
-                        className="cursor-pointer py-2 pl-6 transition-colors focus:bg-blue-50 focus:text-blue-900 data-[highlighted]:bg-blue-50"
+                        className="cursor-pointer py-1.5 pl-8 transition-colors focus:bg-blue-50 focus:text-blue-900 data-[highlighted]:bg-blue-50"
                       >
                         {role}
                       </SelectItem>
@@ -329,14 +333,14 @@ export default function AssignedTeam({
                   </SelectGroup>
                   {roleGroups.other.length > 0 && (
                     <SelectGroup>
-                      <SelectLabel className="mt-2 border-b border-slate-200 bg-slate-50 font-bold text-slate-600">
+                      <SelectLabel className="mt-1 border-b border-slate-200 bg-slate-50 py-1 font-bold text-slate-600">
                         Other Roles
                       </SelectLabel>
                       {roleGroups.other.map(role => (
                         <SelectItem
                           key={role}
                           value={role}
-                          className="cursor-pointer py-2 pl-6 transition-colors focus:bg-slate-100 data-[highlighted]:bg-slate-100"
+                          className="cursor-pointer py-1.5 pl-8 transition-colors focus:bg-slate-100 data-[highlighted]:bg-slate-100"
                         >
                           {role}
                         </SelectItem>

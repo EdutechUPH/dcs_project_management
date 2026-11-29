@@ -116,6 +116,7 @@ const CATEGORY_ICONS: Record<ProjectCategory, React.ComponentType<{ className?: 
   'Event Documentation': Camera,
   'Graphic Design': Palette,
   'Social Media': Share2,
+  'Other DCS Projects': FolderOpen,
 };
 
 function getInitials(name: string) {
@@ -377,8 +378,8 @@ export default function ProjectRequestForm({
 
   // Smart category-aware role groups
   const roleGroups = useMemo(
-    () => roleGroupsForCategory(category, PROJECT_ROLES),
-    [category],
+    () => roleGroupsForCategory(category, PROJECT_ROLES, workScope),
+    [category, workScope],
   );
 
   // Group terms by academic year for optgroup rendering
@@ -541,6 +542,7 @@ export default function ProjectRequestForm({
 
   // Dynamic required checks matching this category's rules
   const requiredChecks = [
+    { label: 'Services', done: workScope.length > 0 },
     { label: categoryCfg.titleLabel, done: courseName.trim().length > 0 },
     { label: 'Due date', done: Boolean(dueDate) },
     { label: 'Academic term', done: Boolean(selectedTermId) },
@@ -551,7 +553,14 @@ export default function ProjectRequestForm({
             done: Boolean(selectedFaculty && selectedProdi && selectedLecturerId),
           },
         ]
-      : []),
+      : [
+          {
+            label: 'University unit or faculty',
+            done:
+              (category === 'Social Media' && requesterMode === 'ctl') ||
+              Boolean(selectedFaculty || requesterName.trim()),
+          },
+        ]),
     ...(categoryCfg.videosRequired
       ? [
           {
@@ -649,7 +658,7 @@ export default function ProjectRequestForm({
                   })()}
 
                   <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 xl:grid-cols-3">
-                    {CATEGORY_CONFIGS.slice(1).map(option => {
+                    {CATEGORY_CONFIGS.slice(1, 7).map(option => {
                       const Icon = CATEGORY_ICONS[option.value];
                       const selected = category === option.value;
                       return (
@@ -700,14 +709,77 @@ export default function ProjectRequestForm({
                       );
                     })}
                   </div>
+
+                  {/* Catch-all one-off DCS category — compact single row so Course Video stays the clear primary hero */}
+                  {CATEGORY_CONFIGS.slice(7).map(option => {
+                    const Icon = CATEGORY_ICONS[option.value];
+                    const selected = category === option.value;
+                    return (
+                      <button
+                        key={option.value}
+                        type="button"
+                        onClick={() => handleCategoryChange(option.value)}
+                        aria-pressed={selected}
+                        className={cn(
+                          'group flex w-full cursor-pointer items-center justify-between gap-3 rounded-xl border border-dashed px-3.5 py-2.5 text-left transition-all',
+                          selected
+                            ? 'border-solid border-[var(--brand)] bg-[var(--brand-soft)] shadow-xs ring-2 ring-[var(--brand-ring)]'
+                            : 'border-slate-300 bg-slate-50/35 hover:border-slate-400 hover:bg-white',
+                        )}
+                      >
+                        <div className="flex min-w-0 items-center gap-3">
+                          <span
+                            className={cn(
+                              'flex h-8 w-8 shrink-0 items-center justify-center rounded-lg transition-colors',
+                              selected
+                                ? 'bg-[var(--brand)] text-white shadow-xs'
+                                : 'border border-slate-200 bg-white text-slate-500 group-hover:border-slate-300 group-hover:text-slate-800',
+                            )}
+                          >
+                            <Icon className="h-4 w-4" />
+                          </span>
+                          <div className="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-0.5">
+                            <span
+                              className={cn(
+                                'text-sm font-semibold',
+                                selected ? 'text-[color:var(--brand-ink)]' : 'text-slate-800',
+                              )}
+                            >
+                              {option.label}
+                            </span>
+                            <span className="truncate text-xs text-slate-500">
+                              {option.description}
+                            </span>
+                          </div>
+                        </div>
+                        <span
+                          className={cn(
+                            'flex h-5 w-5 shrink-0 items-center justify-center rounded-full border transition-colors',
+                            selected
+                              ? 'border-[var(--brand)] bg-[var(--brand)] text-white'
+                              : 'border-slate-300 bg-white',
+                          )}
+                        >
+                          {selected && <Check className="h-3 w-3" strokeWidth={3} />}
+                        </span>
+                      </button>
+                    );
+                  })}
                 </div>
               </div>
 
               {/* Multi-select Services (work_scope) */}
               <div className="border-t border-slate-200/80 pt-5">
-                <FieldLabel required hint="(select all that apply)">
-                  Services
-                </FieldLabel>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <FieldLabel required hint="(select all that apply)">
+                    Services
+                  </FieldLabel>
+                  {workScope.length === 0 && (
+                    <span className="text-xs font-medium text-amber-700">
+                      Select at least one service
+                    </span>
+                  )}
+                </div>
                 <div className="mt-2.5 grid grid-cols-1 gap-2.5 sm:grid-cols-2 xl:grid-cols-3">
                   {WORK_SERVICE_VALUES.map(service => {
                     const active = workScope.includes(service);
@@ -1159,12 +1231,13 @@ export default function ProjectRequestForm({
                   return (
                     <div className="space-y-4">
                       <div>
-                        <FieldLabel htmlFor="university_unit_select" hint="(optional)">
+                        <FieldLabel htmlFor="university_unit_select" required>
                           {categoryCfg.requesterLabel}
                         </FieldLabel>
                         <SearchableSelect
                           id="university_unit_select"
                           name={isCustomUnitMode ? undefined : 'requester_name'}
+                          required={!isCustomUnitMode}
                           value={isCustomUnitMode ? '' : requesterName}
                           onChange={val => {
                             setUseCustomUnit(false);
@@ -1270,15 +1343,14 @@ export default function ProjectRequestForm({
                     <div className="flex-1 pb-2">
                       <FieldLabel
                         htmlFor="faculty_id"
-                        required={categoryCfg.requireAcademicUnit}
-                        hint={!categoryCfg.requireAcademicUnit ? '(optional)' : undefined}
+                        required
                       >
                         Faculty
                       </FieldLabel>
                       <SearchableSelect
                         id="faculty_id"
                         name="faculty_id"
-                        required={categoryCfg.requireAcademicUnit}
+                        required
                         clearable={!categoryCfg.requireAcademicUnit}
                         value={selectedFaculty}
                         onChange={setSelectedFaculty}
@@ -1676,14 +1748,16 @@ export default function ProjectRequestForm({
                           </SelectTrigger>
                           <SelectContent>
                             <SelectGroup>
-                              <SelectLabel className="border-b border-blue-100 bg-blue-50/60 font-bold text-blue-800">
-                                Recommended for {categoryCfg.shortLabel}
+                              <SelectLabel className="border-b border-blue-100 bg-blue-50/60 py-1 font-bold text-blue-800">
+                                {workScope.length > 0
+                                  ? 'Recommended for selected services'
+                                  : `Recommended for ${categoryCfg.shortLabel}`}
                               </SelectLabel>
                               {roleGroups.recommended.map(role => (
                                 <SelectItem
                                   key={role}
                                   value={role}
-                                  className="cursor-pointer py-2 pl-6 text-sm transition-colors focus:bg-blue-50 focus:text-blue-900 data-[highlighted]:bg-blue-50"
+                                  className="cursor-pointer py-1.5 pl-8 text-sm transition-colors focus:bg-blue-50 focus:text-blue-900 data-[highlighted]:bg-blue-50"
                                 >
                                   {role}
                                 </SelectItem>
@@ -1691,14 +1765,14 @@ export default function ProjectRequestForm({
                             </SelectGroup>
                             {roleGroups.other.length > 0 && (
                               <SelectGroup>
-                                <SelectLabel className="mt-2 border-b border-slate-200 bg-slate-50 font-bold text-slate-600">
+                                <SelectLabel className="mt-1 border-b border-slate-200 bg-slate-50 py-1 font-bold text-slate-600">
                                   Other Roles
                                 </SelectLabel>
                                 {roleGroups.other.map(role => (
                                   <SelectItem
                                     key={role}
                                     value={role}
-                                    className="cursor-pointer py-2 pl-6 text-sm transition-colors focus:bg-slate-100 data-[highlighted]:bg-slate-100"
+                                    className="cursor-pointer py-1.5 pl-8 text-sm transition-colors focus:bg-slate-100 data-[highlighted]:bg-slate-100"
                                   >
                                     {role}
                                   </SelectItem>

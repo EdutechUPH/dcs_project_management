@@ -205,6 +205,8 @@ export default function TeamReport({
         'Graphic Designer',
         'Live Stream Operator',
         'Documenter / Photographer',
+        'Presenter / Trainer',
+        'Copywriter',
     ]);
     const designerRows = roleGroup(['Instructional Designer']);
 

@@ -125,7 +125,7 @@
   --brand-ring: color-mix(in srgb, var(--brand) 22%, transparent);
 
   /* Architectural surface & marine rail tokens */
-  --surface-canvas: #f6f8fb;
+  --surface-canvas: #edf1f7;
   --rail-bg: #0b1220;
   --rail-elevated: #121c2e;
 }

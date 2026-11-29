@@ -913,6 +913,8 @@ export default function EditProjectDetails({
   // --- COMPACT READ-ONLY VIEW ---
   const resolvedFacultyName =
     project.faculties?.name ?? project.prodi?.faculties?.name ?? null;
+  const missingAcademicOrUnit =
+    !resolvedFacultyName && !project.prodi?.name && !project.requester_name?.trim();
   const showAcademicFields =
     Boolean(resolvedFacultyName || project.prodi?.name) ||
     (categoryCfg.requireAcademicUnit && !project.requester_name);
@@ -937,6 +939,20 @@ export default function EditProjectDetails({
         </div>
       }
     >
+      {missingAcademicOrUnit && (
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-2.5 rounded-xl border border-amber-200 bg-amber-50/90 px-3.5 py-2.5 text-xs text-amber-950">
+          <span className="font-medium">
+            Missing Faculty / Study Program or University Unit — please complete this so reports and filters stay accurate.
+          </span>
+          <button
+            type="button"
+            onClick={() => setIsEditing(true)}
+            className="shrink-0 cursor-pointer rounded-lg border border-amber-300 bg-white px-2.5 py-1 text-[11.5px] font-semibold text-amber-900 transition-colors hover:bg-amber-100/70"
+          >
+            Complete details
+          </button>
+        </div>
+      )}
       <dl className="grid grid-cols-2 gap-x-6 gap-y-4 sm:grid-cols-3">
         <CompactDetail label="Requested" value={formatDate(project.created_at)} />
         <CompactDetail label="Due Date" value={formatDate(project.due_date)} />

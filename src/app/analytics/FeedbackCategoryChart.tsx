@@ -14,6 +14,7 @@ import {
     YAxis,
 } from "recharts";
 import { ChartCard, EmptyState } from "./ui";
+import { FlowVisual, InfoFrame } from "@/components/insight/InfoVisuals";
 import { AXIS, INK, SERIES, TOOLTIP_LABEL_STYLE, TOOLTIP_STYLE } from "./chart-theme";
 import { MessageSquareQuote } from "lucide-react";
 
@@ -50,7 +51,20 @@ export default function FeedbackCategoryChart({ data, title, responses }: ChartP
             title={title}
             // Strongest and weakest are the longest and shortest bars; the reader can see
             // them. What is kept is the dashed line's meaning, which the chart cannot say.
-            titleNote={`The form is project-level, submitted once when a whole project is done. The dashed line is the overall mean across categories — a category below it is where the next improvement is worth the most.`}
+            titleNote={
+                <InfoFrame title="Reading the bars">
+                    <FlowVisual
+                        steps={[
+                            { label: "1 form / finished project", tone: "blue" },
+                            { label: "Category avg", tone: "emerald" },
+                        ]}
+                    />
+                    <div className="flex items-center gap-2 pt-0.5 text-[11px] text-slate-600">
+                        <span className="inline-block w-6 border-t-2 border-dashed border-slate-400" />
+                        <span>Overall mean — bars below need focus</span>
+                    </div>
+                </InfoFrame>
+            }
             coverage={{
                 label: `${responses} ${responses === 1 ? "response" : "responses"}`,
                 note: `Averaged across the ${responses} completed ${responses === 1 ? "project" : "projects"} that returned the feedback form. Projects that never returned one contribute nothing rather than counting as neutral.`,

@@ -18,6 +18,12 @@ import SoundEngineerTable from "./SoundEngineerTable";
 import OnTimeDeliveryTable, { type OnTimeEntry } from "./OnTimeDeliveryTable";
 import RevisionStats from "./RevisionStats";
 import { ChartCard, SectionHeading, StatTile, EmptyState } from "./ui";
+import {
+  InfoFrame,
+  InfoTag,
+  ScopeVisual,
+  SwatchVisual,
+} from "@/components/insight/InfoVisuals";
 import { PIPELINE_STAGES, SERIES, formatMinutes } from "./chart-theme";
 import { type AnalyticsData, type KeyMetricsData } from "@/lib/types";
 import { academicYearDateBounds, getYearScope } from "@/lib/academic-year";
@@ -1105,7 +1111,18 @@ export default async function AnalyticsPage(props: {
           {categoryBreakdown.length > 0 && (
             <ChartCard
               title="Projects by category"
-              titleNote="Counts every project in scope — including Graphic Design, Workshops, Events, and Live Streams that may have zero edited video files. Editor filter does not narrow this card."
+              titleNote={
+                <InfoFrame title="Project-level count">
+                  <ScopeVisual
+                    include={[
+                      { label: "Video courses", tone: "blue" },
+                      { label: "Graphic Design", tone: "violet" },
+                      { label: "Workshops & Events", tone: "amber" },
+                    ]}
+                  />
+                  <InfoTag tone="slate">Not narrowed by the Editor filter</InfoTag>
+                </InfoFrame>
+              }
               footnote={`${scopedProjects.length} ${scopedProjects.length === 1 ? "project" : "projects"} across ${categoryBreakdown.length} ${categoryBreakdown.length === 1 ? "category" : "categories"}`}
             >
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
@@ -1156,7 +1173,17 @@ export default async function AnalyticsPage(props: {
                   ? `${(totalActiveAssigned / activeEditors).toFixed(1)} each across ${activeEditors} ${activeEditors === 1 ? "editor" : "editors"}`
                   : "Nobody currently assigned"
               }
-              note="Unfinished videos named to an editor, in projects that are neither Pending nor Cancelled. A video relying on the project's main editor rather than naming its own is not counted."
+              note={
+                <InfoFrame title="Counted assignments">
+                  <ScopeVisual
+                    include={[{ label: "Named video editor", tone: "blue" }]}
+                    exclude={[
+                      { label: "Inherited from project", tone: "muted" },
+                      { label: "Pending / Cancelled", tone: "muted" },
+                    ]}
+                  />
+                </InfoFrame>
+              }
             />
             <StatTile
               label="Runtime produced"
@@ -1164,7 +1191,17 @@ export default async function AnalyticsPage(props: {
               icon={<Gauge className="h-4 w-4" />}
               accent={SERIES[2]}
               hint={`Across ${leaderboardData.length} credited ${leaderboardData.length === 1 ? "editor" : "editors"}`}
-              note="Finished runtime credited per video to the editor named on it. Sound engineers are credited separately and their minutes overlap these rather than adding to them."
+              note={
+                <InfoFrame title="Per-video credit">
+                  <SwatchVisual
+                    items={[
+                      { color: SERIES[0], label: "Video editors" },
+                      { color: SERIES[2], label: "Sound engineers (overlaps)" },
+                    ]}
+                  />
+                  <InfoTag tone="slate">Credited to the editor named on each video</InfoTag>
+                </InfoFrame>
+              }
             />
             <StatTile
               label="Busiest editor's share"
@@ -1174,7 +1211,20 @@ export default async function AnalyticsPage(props: {
               accent={SERIES[6]}
               meter={topEditorShare}
               hint="Of all finished runtime"
-              note="The top editor's share of the team's finished runtime. A high share is a delivery risk — the schedule depends on one person — rather than a compliment."
+              note={
+                <InfoFrame title="Concentration check">
+                  <div className="space-y-1.5">
+                    <div className="flex items-center gap-2 text-[11px]">
+                      <span className="h-2 w-10 rounded-full bg-emerald-500" />
+                      <span className="font-medium text-emerald-800">&lt;50% Balanced load</span>
+                    </div>
+                    <div className="flex items-center gap-2 text-[11px]">
+                      <span className="h-2 w-20 rounded-full bg-amber-500" />
+                      <span className="font-medium text-amber-800">≥50% Bottleneck risk</span>
+                    </div>
+                  </div>
+                </InfoFrame>
+              }
             />
           </div>
 

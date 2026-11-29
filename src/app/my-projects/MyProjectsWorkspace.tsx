@@ -11,6 +11,7 @@ import {
   Calendar,
   CheckCircle2,
   ClipboardCheck,
+  Clock,
   Eye,
   Film,
   FolderKanban,
@@ -23,7 +24,7 @@ import { DataTable } from '@/app/projects/data-table/data-table';
 import { columns } from '@/app/projects/data-table/columns';
 import { type Project } from '@/lib/types';
 import { CATEGORY_FILTER_OPTIONS, normalizeCategory } from '@/lib/project-categories';
-import { deadlineLabel, deadlineTone, formatDateShort } from '@/lib/dates';
+import { deadlineLabel, formatDateShort } from '@/lib/dates';
 import { FIELD_INPUT_CLASS } from '@/components/projects/FormPrimitives';
 import { SearchableSelect } from '@/components/ui/searchable-select';
 import {
@@ -66,10 +67,11 @@ export type AttentionAudioItem = {
 export type AttentionMissingInfoItem = {
   projectId: number;
   courseName: string;
-  videoId: number;
-  videoTitle: string;
-  missingLink: boolean;
-  missingDuration: boolean;
+  videoId?: number;
+  videoTitle?: string;
+  missingLink?: boolean;
+  missingDuration?: boolean;
+  missingUnit?: boolean;
 };
 
 export type AttentionIdActionItem = {
@@ -250,16 +252,33 @@ export default function MyProjectsWorkspace({
     missingInfoItems.length > 0 ||
     idActionItems.length > 0;
 
+  const overdueDeadlines = useMemo(
+    () => urgentDeadlines.filter(item => item.daysLeft < 0),
+    [urgentDeadlines],
+  );
+  const dueSoonDeadlines = useMemo(
+    () => urgentDeadlines.filter(item => item.daysLeft >= 0),
+    [urgentDeadlines],
+  );
+
+  const attentionCardCount =
+    (revisionItems.length > 0 ? 1 : 0) +
+    (overdueDeadlines.length > 0 ? 1 : 0) +
+    (dueSoonDeadlines.length > 0 ? 1 : 0) +
+    (audioQueueItems.length > 0 ? 1 : 0) +
+    (missingInfoItems.length > 0 ? 1 : 0) +
+    (idActionItems.length > 0 ? 1 : 0);
+
   return (
     <div className="space-y-6">
       {/* Admin "View as Team Member" Bar */}
       {isAdmin && viewAsOptions.length > 0 && (
         <div
           className={cn(
-            'flex flex-col gap-3 rounded-2xl border p-4 shadow-2xs sm:flex-row sm:items-center sm:justify-between',
+            'flex flex-col gap-3 rounded-2xl border p-4 shadow-[0_2px_10px_-3px_rgba(15,23,42,0.06)] sm:flex-row sm:items-center sm:justify-between',
             viewingOther
               ? 'border-[var(--brand-border)] bg-[var(--brand-soft)]'
-              : 'border-slate-300/80 bg-white',
+              : 'border-slate-200/95 bg-white',
           )}
         >
           <div className="flex items-center gap-3">
@@ -400,68 +419,127 @@ export default function MyProjectsWorkspace({
             </div>
           )}
 
-          {urgentDeadlines.length > 0 && (
+          {overdueDeadlines.length > 0 && (
             <div
               className={cn(
-                'rounded-2xl border border-slate-300/80 bg-white p-5 shadow-2xs',
-                revisionItems.length === 0 && 'lg:col-span-2',
+                'rounded-2xl border border-rose-200/95 bg-rose-50/65 p-5 shadow-[0_4px_14px_-4px_rgba(225,29,72,0.12),0_1px_3px_rgba(15,23,42,0.05)]',
+                attentionCardCount === 1 && 'lg:col-span-2',
               )}
             >
               <div className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-2 text-slate-900">
-                  <AlertCircle className="h-4 w-4 text-red-500" />
+                <div className="flex items-center gap-2 text-rose-950">
+                  <AlertCircle className="h-4 w-4 text-rose-600" />
                   <h2 className="text-sm font-bold">
-                    Overdue &amp; Due Within 7 Days ({urgentDeadlines.length})
+                    Overdue ({overdueDeadlines.length})
                   </h2>
                 </div>
-                <span className="text-xs font-medium text-slate-500">Soonest first</span>
+                <span className="rounded-full bg-rose-100 px-2.5 py-0.5 text-[11px] font-semibold text-rose-800">
+                  Past deadline
+                </span>
               </div>
 
               <ul
                 className={cn(
                   'mt-3 grid grid-cols-1 gap-2',
-                  revisionItems.length === 0 && 'sm:grid-cols-2',
+                  attentionCardCount === 1 && 'sm:grid-cols-2',
                 )}
               >
-                {urgentDeadlines.slice(0, 4).map(item => {
-                  const tone = deadlineTone(item.daysLeft);
-                  return (
-                    <li key={item.projectId}>
-                      <Link
-                        href={
-                          item.hasSubsetMine
-                            ? `/projects/${item.projectId}?mine=1`
-                            : `/projects/${item.projectId}`
-                        }
-                        className="group flex items-center justify-between gap-3 rounded-xl border border-slate-200/90 bg-slate-50/50 px-3.5 py-2.5 transition-colors hover:border-[var(--brand-border)] hover:bg-white"
-                      >
-                        <div className="min-w-0 flex-1">
-                          <p className="truncate text-sm font-semibold text-slate-900 group-hover:text-[color:var(--brand-ink)]">
-                            {item.courseName}
-                          </p>
-                          <p className="mt-0.5 flex items-center gap-1.5 text-xs text-slate-500">
-                            <Calendar className="h-3 w-3 shrink-0" />
-                            <span>{formatDateShort(item.dueDate)}</span>
-                            {item.remainingVideos > 0 && (
-                              <span>· {item.remainingVideos} left</span>
-                            )}
-                          </p>
-                        </div>
-                        <span
-                          className={cn(
-                            'shrink-0 rounded-full border px-2 py-0.5 text-[11px] font-semibold',
-                            tone === 'critical'
-                              ? 'border-red-200 bg-red-50 text-red-700'
-                              : 'border-amber-200 bg-amber-50 text-amber-800',
+                {overdueDeadlines.slice(0, 6).map(item => (
+                  <li key={item.projectId}>
+                    <Link
+                      href={
+                        item.hasSubsetMine
+                          ? `/projects/${item.projectId}?mine=1`
+                          : `/projects/${item.projectId}`
+                      }
+                      className="group flex items-center justify-between gap-3 rounded-xl border border-rose-200/80 bg-white px-3.5 py-2.5 shadow-2xs transition-all hover:border-rose-300 hover:shadow-xs"
+                    >
+                      <div className="min-w-0 flex-1">
+                        <p className="truncate text-sm font-semibold text-slate-900 group-hover:text-[color:var(--brand-ink)]">
+                          {item.courseName}
+                        </p>
+                        <p className="mt-0.5 flex items-center gap-1.5 text-xs text-slate-500">
+                          <Calendar className="h-3 w-3 shrink-0" />
+                          <span>{formatDateShort(item.dueDate)}</span>
+                          {item.remainingVideos > 0 && (
+                            <span>· {item.remainingVideos} left</span>
                           )}
-                        >
-                          {deadlineLabel(item.daysLeft)}
-                        </span>
-                      </Link>
-                    </li>
-                  );
-                })}
+                        </p>
+                      </div>
+                      <span className="shrink-0 rounded-full border border-rose-200 bg-rose-50 px-2.5 py-0.5 text-[11px] font-semibold text-rose-700">
+                        {deadlineLabel(item.daysLeft)}
+                      </span>
+                    </Link>
+                  </li>
+                ))}
               </ul>
+              {overdueDeadlines.length > 6 && (
+                <p className="mt-2 text-xs font-medium text-rose-800">
+                  +{overdueDeadlines.length - 6} more overdue projects
+                </p>
+              )}
+            </div>
+          )}
+
+          {dueSoonDeadlines.length > 0 && (
+            <div
+              className={cn(
+                'rounded-2xl border border-amber-200/95 bg-amber-50/65 p-5 shadow-[0_4px_14px_-4px_rgba(217,119,6,0.12),0_1px_3px_rgba(15,23,42,0.05)]',
+                attentionCardCount === 1 && 'lg:col-span-2',
+              )}
+            >
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2 text-amber-950">
+                  <Clock className="h-4 w-4 text-amber-600" />
+                  <h2 className="text-sm font-bold">
+                    Due Soon ({dueSoonDeadlines.length})
+                  </h2>
+                </div>
+                <span className="rounded-full bg-amber-100 px-2.5 py-0.5 text-[11px] font-semibold text-amber-900">
+                  Within 7 days
+                </span>
+              </div>
+
+              <ul
+                className={cn(
+                  'mt-3 grid grid-cols-1 gap-2',
+                  attentionCardCount === 1 && 'sm:grid-cols-2',
+                )}
+              >
+                {dueSoonDeadlines.slice(0, 6).map(item => (
+                  <li key={item.projectId}>
+                    <Link
+                      href={
+                        item.hasSubsetMine
+                          ? `/projects/${item.projectId}?mine=1`
+                          : `/projects/${item.projectId}`
+                      }
+                      className="group flex items-center justify-between gap-3 rounded-xl border border-amber-200/80 bg-white px-3.5 py-2.5 shadow-2xs transition-all hover:border-amber-300 hover:shadow-xs"
+                    >
+                      <div className="min-w-0 flex-1">
+                        <p className="truncate text-sm font-semibold text-slate-900 group-hover:text-[color:var(--brand-ink)]">
+                          {item.courseName}
+                        </p>
+                        <p className="mt-0.5 flex items-center gap-1.5 text-xs text-slate-500">
+                          <Calendar className="h-3 w-3 shrink-0" />
+                          <span>{formatDateShort(item.dueDate)}</span>
+                          {item.remainingVideos > 0 && (
+                            <span>· {item.remainingVideos} left</span>
+                          )}
+                        </p>
+                      </div>
+                      <span className="shrink-0 rounded-full border border-amber-200 bg-amber-50 px-2.5 py-0.5 text-[11px] font-semibold text-amber-800">
+                        {deadlineLabel(item.daysLeft)}
+                      </span>
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+              {dueSoonDeadlines.length > 6 && (
+                <p className="mt-2 text-xs font-medium text-amber-800">
+                  +{dueSoonDeadlines.length - 6} more due within 7 days
+                </p>
+              )}
             </div>
           )}
 
@@ -502,38 +580,44 @@ export default function MyProjectsWorkspace({
             </div>
           )}
 
-          {/* Missing Info nudge (videos in Review/Done missing link or duration) */}
+          {/* Missing Info nudge (missing project unit/faculty or videos in Review/Done missing link/duration) */}
           {missingInfoItems.length > 0 && (
-            <div className="rounded-2xl border border-orange-200/90 bg-orange-50/50 p-5 shadow-2xs">
+            <div className="rounded-2xl border border-orange-200/95 bg-orange-50/60 p-5 shadow-[0_4px_14px_-4px_rgba(234,88,12,0.12),0_1px_3px_rgba(15,23,42,0.05)]">
               <div className="flex items-center justify-between gap-2">
                 <div className="flex items-center gap-2 text-orange-950">
                   <AlertTriangle className="h-4 w-4 text-orange-600" />
                   <h2 className="text-sm font-bold">
-                    Missing Video Details ({missingInfoItems.length})
+                    Missing Details ({missingInfoItems.length})
                   </h2>
                 </div>
-                <span className="rounded-full bg-orange-100 px-2 py-0.5 text-[11px] font-semibold text-orange-800">
+                <span className="rounded-full bg-orange-100 px-2.5 py-0.5 text-[11px] font-semibold text-orange-800">
                   Affects reports
                 </span>
               </div>
               <ul className="mt-3 space-y-2">
-                {missingInfoItems.slice(0, 4).map(item => (
-                  <li key={item.videoId}>
+                {missingInfoItems.slice(0, 5).map(item => (
+                  <li key={item.videoId != null ? `vid-${item.videoId}` : `proj-${item.projectId}`}>
                     <Link
-                      href={`/projects/${item.projectId}?mine=1`}
-                      className="group flex items-center justify-between gap-3 rounded-xl border border-orange-200/80 bg-white px-3.5 py-2.5 transition-colors hover:border-orange-400"
+                      href={item.missingUnit ? `/projects/${item.projectId}` : `/projects/${item.projectId}?mine=1`}
+                      className="group flex items-center justify-between gap-3 rounded-xl border border-orange-200/80 bg-white px-3.5 py-2.5 shadow-2xs transition-all hover:border-orange-400"
                     >
                       <div className="min-w-0 flex-1">
                         <p className="truncate text-sm font-semibold text-slate-900 group-hover:text-orange-800">
-                          {item.videoTitle}
+                          {item.missingUnit ? item.courseName : item.videoTitle}
                         </p>
                         <p className="mt-0.5 truncate text-xs text-slate-500">
-                          {item.courseName} · Missing{' '}
-                          {item.missingLink && item.missingDuration
-                            ? 'link & duration'
-                            : item.missingLink
-                              ? 'video link'
-                              : 'duration'}
+                          {item.missingUnit ? (
+                            'Missing Faculty / Study Program or University Unit'
+                          ) : (
+                            <>
+                              {item.courseName} · Missing{' '}
+                              {item.missingLink && item.missingDuration
+                                ? 'link & duration'
+                                : item.missingLink
+                                  ? 'video link'
+                                  : 'duration'}
+                            </>
+                          )}
                         </p>
                       </div>
                       <ArrowUpRight className="h-4 w-4 shrink-0 text-slate-400 group-hover:text-orange-700" />

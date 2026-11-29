@@ -12,6 +12,7 @@ import {
     YAxis,
 } from "recharts";
 import { ChartCard, Legend } from "./ui";
+import { FlowVisual, InfoFrame, ScopeVisual } from "@/components/insight/InfoVisuals";
 import { AXIS, INK, SERIES, TOOLTIP_LABEL_STYLE, TOOLTIP_STYLE } from "./chart-theme";
 
 type TrendData = {
@@ -48,7 +49,17 @@ export default function VideoCompletionTrend({ data, title, excludedCount = 0 }:
     return (
         <ChartCard
             title={title}
-            titleNote="Each finished video is dated by the lecturer's approval — the only per-video completion timestamp the system records. Videos with no approval logged are excluded rather than dated by proxy."
+            titleNote={
+                <InfoFrame title="Date plotted">
+                    <FlowVisual
+                        steps={[
+                            { label: "Lecturer approved", tone: "emerald" },
+                            { label: "Week bucket", tone: "blue" },
+                        ]}
+                    />
+                    <ScopeVisual exclude={[{ label: "No approval date", tone: "muted" }]} />
+                </InfoFrame>
+            }
             coverage={
                 excludedCount > 0
                     ? {

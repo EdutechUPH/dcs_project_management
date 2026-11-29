@@ -3,6 +3,7 @@
 
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { ChartCard, ShareBar } from "./ui";
+import { InfoFrame, InfoTag, SwatchVisual } from "@/components/insight/InfoVisuals";
 import { INK, SERIES, formatMinutes } from "./chart-theme";
 
 type SoundEngineerEntry = {
@@ -25,7 +26,19 @@ export default function SoundEngineerTable({ data }: Props) {
     return (
         <ChartCard
             title="Sound engineer coverage"
-            titleNote="Project-wide credit for every completed video in assigned projects (overlaps editor minutes rather than adding to them)."
+            titleNote={
+                <InfoFrame title="Project-wide credit">
+                    <SwatchVisual
+                        items={[
+                            { color: SERIES[0], label: "Video editors" },
+                            { color: SERIES[2], label: "Sound engineers (overlaps)" },
+                        ]}
+                    />
+                    <InfoTag tone="slate">
+                        Counts all completed videos in assigned projects — does not stack onto editor totals
+                    </InfoTag>
+                </InfoFrame>
+            }
             className="h-full"
         >
             <Table>

@@ -312,6 +312,22 @@ export default async function MyProjectsPage({
       }
     }
 
+    // Missing Faculty / Study Program / University Unit on this project
+    const hasUnitOrFaculty = Boolean(
+      proj.prodi_id ||
+        proj.faculty_id ||
+        proj.prodi?.name ||
+        proj.faculties?.name ||
+        proj.requester_name?.trim(),
+    );
+    if (!hasUnitOrFaculty) {
+      missingInfoItems.push({
+        projectId: proj.id,
+        courseName: proj.course_name,
+        missingUnit: true,
+      });
+    }
+
     for (const v of videos) {
       if (v.status === 'Video Editing' && v.revision_notes) {
         // Sound Engineers only see revisions explicitly flagged for audio rework (`audio_done = false`).
@@ -490,80 +506,100 @@ export default async function MyProjectsPage({
 
       <div className="mx-auto w-full max-w-[1440px] space-y-6 px-5 py-6 sm:px-8">
         {/* 4-Column Personal KPI Snapshot Strip */}
-        <section className="overflow-hidden rounded-2xl border border-slate-300/80 bg-white shadow-sm">
-          <div className="grid grid-cols-1 divide-y divide-slate-200/80 sm:grid-cols-2 sm:divide-y-0 lg:grid-cols-4 lg:divide-x">
-            <div className="px-5 py-4">
-              <p className={TYPE.metaLabel}>Ongoing Projects</p>
-              <p className="mt-1 text-xl font-bold tabular-nums text-slate-900">
-                {ongoingProjects.length}
-              </p>
-              <p
-                className={cn(
-                  'mt-0.5 text-xs',
-                  behindTermCount > 0 ? 'font-semibold text-amber-700' : 'text-slate-500',
-                )}
-              >
-                {behindTermCount > 0
-                  ? `${behindTermCount} carry-over behind active term`
-                  : pendingProjects.length > 0
-                    ? `${pendingProjects.length} parked / pending`
-                    : 'All on current schedule'}
-              </p>
-            </div>
+        <section className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 lg:grid-cols-4">
+          <div className="rounded-2xl border border-blue-200/90 bg-gradient-to-br from-blue-50 via-blue-50/45 to-white px-5 py-4 shadow-[0_4px_14px_-4px_rgba(37,99,235,0.14),0_1px_3px_rgba(15,23,42,0.05)] transition-shadow duration-150 hover:shadow-[0_8px_20px_-6px_rgba(37,99,235,0.2)]">
+            <p className={cn(TYPE.metaLabel, 'text-blue-950/75')}>Ongoing Projects</p>
+            <p className="mt-1.5 text-2xl font-bold tabular-nums text-[#184f95]">
+              {ongoingProjects.length}
+            </p>
+            <p
+              className={cn(
+                'mt-1 text-xs',
+                behindTermCount > 0 ? 'font-semibold text-amber-700' : 'text-slate-600',
+              )}
+            >
+              {behindTermCount > 0
+                ? `${behindTermCount} carry-over behind active term`
+                : pendingProjects.length > 0
+                  ? `${pendingProjects.length} parked / pending`
+                  : 'All on current schedule'}
+            </p>
+          </div>
 
-            <div className="px-5 py-4 sm:border-l sm:border-slate-200/80 lg:border-l-0">
-              <p className={TYPE.metaLabel}>
-                {myDirectActiveVideos > 0
-                  ? 'My Videos to Edit'
-                  : myAudioPendingTotal > 0
-                    ? 'Audio Pending'
-                    : 'Active Videos Left'}
-              </p>
-              <p className="mt-1 text-xl font-bold tabular-nums text-slate-900">
-                {myDirectActiveVideos > 0
-                  ? myDirectActiveVideos
-                  : myAudioPendingTotal > 0
-                    ? myAudioPendingTotal
-                    : allOngoingVideosLeft}
-              </p>
-              <p className="mt-0.5 text-xs text-slate-500">
-                {myDirectActiveVideos > 0
-                  ? `${allOngoingVideosLeft} total unfinished across assigned projects`
-                  : myAudioPendingTotal > 0
-                    ? `Across ${audioQueueItems.length} ${audioQueueItems.length === 1 ? 'project' : 'projects'} waiting on audio`
-                    : 'Unfinished videos across assigned projects'}
-              </p>
-            </div>
+          <div className="rounded-2xl border border-indigo-200/90 bg-gradient-to-br from-indigo-50 via-indigo-50/40 to-white px-5 py-4 shadow-[0_4px_14px_-4px_rgba(79,70,229,0.12),0_1px_3px_rgba(15,23,42,0.05)] transition-shadow duration-150 hover:shadow-[0_8px_20px_-6px_rgba(79,70,229,0.18)]">
+            <p className={cn(TYPE.metaLabel, 'text-indigo-950/75')}>
+              {myDirectActiveVideos > 0
+                ? 'My Videos to Edit'
+                : myAudioPendingTotal > 0
+                  ? 'Audio Pending'
+                  : 'Active Videos Left'}
+            </p>
+            <p className="mt-1.5 text-2xl font-bold tabular-nums text-indigo-900">
+              {myDirectActiveVideos > 0
+                ? myDirectActiveVideos
+                : myAudioPendingTotal > 0
+                  ? myAudioPendingTotal
+                  : allOngoingVideosLeft}
+            </p>
+            <p className="mt-1 text-xs text-slate-600">
+              {myDirectActiveVideos > 0
+                ? `${allOngoingVideosLeft} total unfinished across assigned projects`
+                : myAudioPendingTotal > 0
+                  ? `Across ${audioQueueItems.length} ${audioQueueItems.length === 1 ? 'project' : 'projects'} waiting on audio`
+                  : 'Unfinished videos across assigned projects'}
+            </p>
+          </div>
 
-            <div className="px-5 py-4 sm:border-t sm:border-slate-200/80 lg:border-t-0">
-              <p className={TYPE.metaLabel}>Action Needed</p>
-              <p
-                className={cn(
-                  'mt-1 text-xl font-bold tabular-nums',
-                  revisionItems.length > 0 || overdueCount > 0
-                    ? 'text-amber-700'
+          <div
+            className={cn(
+              'rounded-2xl border px-5 py-4 transition-shadow duration-150',
+              overdueCount > 0
+                ? 'border-rose-200/95 bg-gradient-to-br from-rose-50 via-rose-50/50 to-white shadow-[0_4px_14px_-4px_rgba(225,29,72,0.14),0_1px_3px_rgba(15,23,42,0.05)] hover:shadow-[0_8px_20px_-6px_rgba(225,29,72,0.2)]'
+                : revisionItems.length > 0
+                  ? 'border-amber-200/95 bg-gradient-to-br from-amber-50 via-amber-50/50 to-white shadow-[0_4px_14px_-4px_rgba(217,119,6,0.14),0_1px_3px_rgba(15,23,42,0.05)] hover:shadow-[0_8px_20px_-6px_rgba(217,119,6,0.2)]'
+                  : 'border-slate-200/95 bg-white shadow-[0_4px_14px_-4px_rgba(15,23,42,0.08),0_1px_3px_rgba(15,23,42,0.05)]',
+            )}
+          >
+            <p
+              className={cn(
+                TYPE.metaLabel,
+                overdueCount > 0
+                  ? 'text-rose-950/75'
+                  : revisionItems.length > 0
+                    ? 'text-amber-950/75'
+                    : 'text-slate-600',
+              )}
+            >
+              Action Needed
+            </p>
+            <p
+              className={cn(
+                'mt-1.5 text-2xl font-bold tabular-nums',
+                overdueCount > 0
+                  ? 'text-[#b91c1c]'
+                  : revisionItems.length > 0
+                    ? 'text-[#9a5b00]'
                     : 'text-emerald-700',
-                )}
-              >
-                {revisionItems.length + overdueCount}
-              </p>
-              <p className="mt-0.5 text-xs text-slate-500">
-                {revisionItems.length} revisions · {overdueCount} overdue
-              </p>
-            </div>
+              )}
+            >
+              {revisionItems.length + overdueCount}
+            </p>
+            <p className="mt-1 text-xs text-slate-600">
+              {revisionItems.length} revisions · {overdueCount} overdue
+            </p>
+          </div>
 
-            <div className="px-5 py-4 sm:border-l sm:border-t sm:border-slate-200/80 lg:border-l-0 lg:border-t-0">
-              <p className={TYPE.metaLabel}>Completed ({scopeName})</p>
-              <p className="mt-1 text-xl font-bold tabular-nums text-emerald-700">
-                {completedProjects.length}{' '}
-                <span className="text-sm font-medium text-slate-500">
-                  {completedProjects.length === 1 ? 'project' : 'projects'}
-                </span>
-              </p>
-              <p className="mt-0.5 text-xs text-slate-500">
-                {completedVideosCount} videos approved
-              </p>
-            </div>
+          <div className="rounded-2xl border border-emerald-200/95 bg-gradient-to-br from-emerald-50 via-emerald-50/45 to-white px-5 py-4 shadow-[0_4px_14px_-4px_rgba(22,163,74,0.14),0_1px_3px_rgba(15,23,42,0.05)] transition-shadow duration-150 hover:shadow-[0_8px_20px_-6px_rgba(22,163,74,0.2)]">
+            <p className={cn(TYPE.metaLabel, 'text-emerald-950/75')}>Completed ({scopeName})</p>
+            <p className="mt-1.5 text-2xl font-bold tabular-nums text-[#15803d]">
+              {completedProjects.length}{' '}
+              <span className="text-sm font-medium text-slate-600">
+                {completedProjects.length === 1 ? 'project' : 'projects'}
+              </span>
+            </p>
+            <p className="mt-1 text-xs text-slate-600">
+              {completedVideosCount} videos approved
+            </p>
           </div>
         </section>
 

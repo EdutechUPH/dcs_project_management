@@ -4,6 +4,11 @@
 import Link from "next/link";
 import { ShieldCheck, AlertTriangle } from "lucide-react";
 import { ChartCard, EmptyState } from "./ui";
+import {
+    FallbackVisual,
+    InfoFrame,
+    InfoTag,
+} from "@/components/insight/InfoVisuals";
 import { INK, STATUS, compactNumber } from "./chart-theme";
 
 export type RiskBucket = {
@@ -53,7 +58,12 @@ export default function DeadlineRisk({ buckets, atRisk }: Props) {
     return (
         <ChartCard
             title="Deadline risk"
-            titleNote="The deadline is the video's own due date where one is set, otherwise the project's — the same rule the on-time table uses, so the two cards can never disagree. A video counts as overdue while it is unfinished and its deadline has passed, regardless of who is holding it up."
+            titleNote={
+                <InfoFrame title="Deadline priority">
+                    <FallbackVisual primary="Video due date" fallback="Project due date" primaryTone="rose" />
+                    <InfoTag tone="rose">Counts any unfinished video past its deadline</InfoTag>
+                </InfoFrame>
+            }
             aside={
                 <div className="text-right">
                     <p

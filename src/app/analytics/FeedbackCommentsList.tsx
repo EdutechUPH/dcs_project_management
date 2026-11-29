@@ -7,6 +7,7 @@ import { format, parseISO } from "date-fns";
 import { AlertTriangle, ExternalLink, MessageSquareQuote, Search, Star } from "lucide-react";
 import type { FeedbackCommentEntry } from "@/lib/reports/metrics";
 import { ChartCard, EmptyState } from "./ui";
+import { InfoFrame, ScopeVisual } from "@/components/insight/InfoVisuals";
 import { cn } from "@/lib/utils";
 
 type FilterTab = "comments" | "flagged" | "all";
@@ -78,7 +79,14 @@ export default function FeedbackCommentsList({
   return (
     <ChartCard
       title="Lecturer comments & suggestions"
-      titleNote="Feedback is submitted once per finished project. Placeholder entries like '-' are hidden from the comments filter."
+      titleNote={
+        <InfoFrame title="Comments filter">
+          <ScopeVisual
+            include={[{ label: "1 form / finished project", tone: "blue" }]}
+            exclude={[{ label: "Placeholders like '-'", tone: "muted" }]}
+          />
+        </InfoFrame>
+      }
       coverage={{
         label: `${withCommentsCount} of ${entries.length} left written comments`,
         note:

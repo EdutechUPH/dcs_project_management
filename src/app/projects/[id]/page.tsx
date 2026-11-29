@@ -310,11 +310,17 @@ export default async function ProjectDetailPage({
   const showDeliverablesSection =
     deliverables.length > 0 ||
     workScope.some(s => NON_VIDEO_SERVICES.has(s)) ||
-    ['Graphic Design', 'Workshop', 'Event Documentation', 'Social Media', 'Podcast'].includes(category);
+    ['Graphic Design', 'Workshop', 'Event Documentation', 'Social Media', 'Podcast', 'Other DCS Projects'].includes(category);
 
   const defaultDeliverableAssigneeId =
     (project.project_assignments ?? []).find((a: { role: string; profile_id?: string; profiles?: { id: string } | null }) =>
-      ['Graphic Designer', 'Documenter / Photographer', 'Live Stream Operator'].includes(a.role),
+      [
+        'Graphic Designer',
+        'Documenter / Photographer',
+        'Live Stream Operator',
+        'Presenter / Trainer',
+        'Copywriter',
+      ].includes(a.role),
     )?.profile_id ?? null;
 
   const resolvedFacultyName =
@@ -629,6 +635,7 @@ export default async function ProjectDetailPage({
             <AssignedTeam
               projectId={project.id}
               projectCategory={category}
+              workScope={workScope}
               assignments={project.project_assignments}
               profiles={profiles || []}
               workloadData={workloadData || []}

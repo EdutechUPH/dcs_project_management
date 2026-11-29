@@ -67,13 +67,13 @@ export function DataTable<TData, TValue>({
             }
         >
             <Table>
-                <TableHeader className="bg-slate-50/70">
+                <TableHeader className="bg-slate-100/75">
                     {table.getHeaderGroups().map((headerGroup) => (
-                        <TableRow key={headerGroup.id} className="border-slate-200/80 hover:bg-transparent">
+                        <TableRow key={headerGroup.id} className="border-slate-200/90 hover:bg-transparent">
                             {headerGroup.headers.map((header) => (
                                 <TableHead
                                     key={header.id}
-                                    className="h-10 whitespace-nowrap text-[12px] font-medium text-slate-500"
+                                    className="h-10 whitespace-nowrap text-[12px] font-semibold text-slate-600"
                                 >
                                     {header.isPlaceholder
                                         ? null
