@@ -75,7 +75,7 @@ export default function StatusTabsClient({
               <span>{tab.label}</span>
               <span
                 className={cn(
-                  'rounded-full px-2 py-0.5 text-[11px] font-semibold tabular-nums leading-none',
+                  'inline-flex h-5 min-w-[22px] items-center justify-center rounded-full px-1.5 text-[11px] font-semibold tabular-nums leading-none',
                   active
                     ? 'bg-[var(--brand)] text-white shadow-2xs'
                     : 'bg-slate-200/90 text-slate-600',

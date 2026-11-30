@@ -6,6 +6,7 @@ import { toast } from 'sonner';
 import { format } from 'date-fns';
 import {
   AlertCircle,
+  ArrowDown,
   CheckCircle2,
   Clock,
   ExternalLink,
@@ -48,6 +49,7 @@ export default function FeedbackDashboard({
   initialExternalLogs,
 }: DashboardProps) {
   const [videos, setVideos] = useState<Video[]>(project.videos || []);
+  const [submittedAtState, setSubmittedAtState] = useState<string | null>(submittedAt);
   const [historyLogs, setHistoryLogs] =
     useState<Record<number, VideoFeedbackLog[]>>(initialExternalLogs);
   const [expandedHistory, setExpandedHistory] = useState<Record<number, boolean>>({});
@@ -185,7 +187,7 @@ export default function FeedbackDashboard({
         </div>
       </header>
 
-      <main className="mx-auto max-w-4xl space-y-6 px-4 py-8 sm:px-6">
+      <div className="mx-auto max-w-4xl space-y-6 px-4 py-8 sm:px-6">
         {/* Project Header Card */}
         <section className="rounded-2xl border border-slate-200/90 bg-white p-6 shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
           <div className="flex flex-wrap items-start justify-between gap-4">
@@ -220,15 +222,49 @@ export default function FeedbackDashboard({
             ) : null}
           </div>
 
-          <div className="mt-5 flex items-start gap-3 rounded-xl border border-blue-200/80 bg-blue-50/70 px-4 py-3 text-[13px] leading-relaxed text-blue-950">
-            <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-blue-600" />
-            <div>
-              Watch each video using <strong>Open video</strong>, then click{' '}
-              <strong>Approve</strong> if it’s ready or <strong>Request revision</strong> to send
-              changes to our editor. Your previous revision requests stay saved right on each video
-              card so you can easily verify every update.
+          {allApproved && !submittedAtState ? (
+            <div className="mt-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-emerald-200/90 bg-emerald-50/75 px-4 py-3.5 text-[13.5px] text-emerald-950">
+              <div className="flex items-start gap-2.5">
+                <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600" />
+                <div>
+                  <span className="font-semibold">All {videos.length} videos have been approved.</span>{' '}
+                  <span className="text-emerald-900/85">
+                    Please share your final feedback on our production service.
+                  </span>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  document
+                    .getElementById('final-satisfaction-survey')
+                    ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                }}
+                className="inline-flex h-9 shrink-0 cursor-pointer items-center gap-1.5 rounded-lg bg-[var(--brand)] px-4 text-xs font-semibold text-white shadow-xs transition-colors duration-150 hover:bg-[var(--brand-hover)]"
+              >
+                Give feedback
+                <ArrowDown className="h-3.5 w-3.5" />
+              </button>
             </div>
-          </div>
+          ) : allApproved && submittedAtState ? (
+            <div className="mt-5 flex items-center gap-2.5 rounded-xl border border-emerald-200/80 bg-emerald-50/60 px-4 py-3 text-[13px] text-emerald-900">
+              <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600" />
+              <span>
+                All videos are approved and your final satisfaction survey was submitted on{' '}
+                <strong>{format(new Date(submittedAtState), 'd MMMM yyyy')}</strong>.
+              </span>
+            </div>
+          ) : (
+            <div className="mt-5 flex items-start gap-3 rounded-xl border border-blue-200/80 bg-blue-50/70 px-4 py-3 text-[13px] leading-relaxed text-blue-950">
+              <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-blue-600" />
+              <div>
+                Watch each video using <strong>Open video</strong>, then click{' '}
+                <strong>Approve</strong> if it’s ready or <strong>Request revision</strong> to send
+                changes to our editor. Your previous revision requests stay saved right on each video
+                card so you can easily verify every update.
+              </div>
+            </div>
+          )}
         </section>
 
         {/* Video List */}
@@ -575,8 +611,8 @@ export default function FeedbackDashboard({
 
         {/* Final Satisfaction Survey (unlocks once all videos are Approved) */}
         {allApproved && (
-          <section className="pt-4">
-            {submittedAt ? (
+          <section id="final-satisfaction-survey" className="scroll-mt-6 pt-4">
+            {submittedAtState ? (
               <div className="rounded-2xl border border-emerald-200 bg-emerald-50/70 p-6 text-center">
                 <CheckCircle2 className="mx-auto h-9 w-9 text-emerald-600" />
                 <h2 className="font-display mt-3 text-lg font-bold text-emerald-950">
@@ -584,15 +620,19 @@ export default function FeedbackDashboard({
                 </h2>
                 <p className="mt-1 text-sm text-emerald-800">
                   Your post-project satisfaction survey was submitted on{' '}
-                  {format(new Date(submittedAt), 'd MMMM yyyy')}.
+                  {format(new Date(submittedAtState), 'd MMMM yyyy')}.
                 </p>
               </div>
             ) : (
-              <FeedbackSurveyForm project={project} submissionUuid={submissionUuid} />
+              <FeedbackSurveyForm
+                project={project}
+                submissionUuid={submissionUuid}
+                onSubmitted={setSubmittedAtState}
+              />
             )}
           </section>
         )}
-      </main>
+      </div>
     </div>
   );
 }

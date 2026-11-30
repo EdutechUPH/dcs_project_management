@@ -692,7 +692,7 @@ export default function MyProjectsWorkspace({
                     <span>{tab.label}</span>
                     <span
                       className={cn(
-                        'rounded-full px-1.5 py-0.5 text-[10px] font-bold tabular-nums leading-none',
+                        'inline-flex h-[18px] min-w-[18px] items-center justify-center rounded-full px-1.5 text-[10px] font-bold tabular-nums leading-none',
                         active
                           ? 'bg-white text-[color:var(--brand-ink)]'
                           : 'bg-slate-100 text-slate-600',

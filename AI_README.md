@@ -219,7 +219,9 @@ This is a **critical architectural rule**. There are two Supabase client helpers
 
 ### The Public Feedback Form Pattern
 
-The lecturer feedback form at `/feedback/[slug]` is **intentionally unauthenticated** — lecturers receive a unique link and fill it out without logging in. All Server Actions inside `src/app/feedback/[slug]/actions.ts` (`submitFeedback`, `externalApproveVideo`, `externalRequestRevision`) **must use `createServiceClient()`**.
+The lecturer feedback form at `/feedback/[slug]` is **intentionally unauthenticated** — lecturers receive a unique link and fill it out without logging in. All public feedback handlers — `src/app/feedback/[slug]/page.tsx`, `src/app/feedback/[slug]/actions.ts`, and `src/app/api/feedback/submit/route.ts` — **must use `createServiceClient()`**.
+
+**Why `/api/feedback/submit` exists:** The final survey submits to a stable Route Handler (`POST /api/feedback/submit`) rather than a Next.js Server Action so tabs left open across Vercel deployments never fail with Server Action skew, and client validation highlights missed ratings explicitly without relying on `required` on `sr-only` radio inputs.
 
 **Why it broke:** In April 2026, a security audit tightened Supabase RLS policies across all tables. Before that, `feedback_submission` had permissive RLS that allowed anonymous writes. After the audit, the anon-key client (no session = anonymous user) was blocked by RLS, causing: `"Database Error: Could not submit feedback."`.
 
@@ -547,6 +549,6 @@ one map per sheet, biggest first, never cycling the palette.
 
 ### Rules to preserve
 1. **Strict Postgres blindness.** RLS on `peer_review_assignments` allows non-admins to `SELECT`/`UPDATE` ONLY rows where `evaluator_id = auth.uid()`. Never add an `editor_id = auth.uid()` SELECT policy directly on `peer_review_assignments`, or `evaluator_id` could leak to reviewees. Always read editor results through `get_peer_review_results()`.
-2. **Never use `createServiceClient()`.** All `/quality` and `/reports` reads/writes use `createClient()` (`§10` stays confined strictly to `src/app/feedback/[slug]/actions.ts`).
+2. **Never use `createServiceClient()`.** All `/quality` and `/reports` reads/writes use `createClient()` (`§10` stays confined strictly to the public `/feedback/[slug]` portal and `/api/feedback/submit`).
 3. **Randomization rules (`src/lib/peer-review.ts`).** Every selected editor reviews 1 distinct video from every other selected editor; participating non-editors (opt-in IDs, Sound Engineer, Graphic Designer, optional Admins) receive 1–2 videos from distinct editors balanced across the roster. Selection prefers projects the reviewer was NOT assigned on (ID fresh eyes), completion dates in `[period_start, period_end]` (`completed_at ?? approved_at ?? delivered_at`), lecturer-approved (`Done`), 1–10 min duration, and deprioritizes AI/Translation videos while allowing 1–2 spot-checks.
 4. **Individual Report integration (`MemberReport.tsx`).** Closed cycles matching the active report scope (Activity Period date overlap or selected `term_id`s) render as a printable **Peer quality review** block inside each editor's sheet (5-criterion bars + sampled videos + anonymized notes, zero reviewer identities). Because `get_peer_review_results()` enforces visibility in Postgres, Admins see every editor's block while non-admins see only their own.

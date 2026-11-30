@@ -8,6 +8,13 @@ function sanitizeNext(next: string | null): string {
 }
 
 export async function middleware(request: NextRequest) {
+  const pathname = request.nextUrl.pathname;
+
+  // Public external feedback API — no Supabase auth session needed, skip middleware auth overhead.
+  if (pathname.startsWith('/api/feedback/')) {
+    return NextResponse.next();
+  }
+
   const { supabase, getResponse } = createClient(request);
   const { data: { user } } = await supabase.auth.getUser();
 
@@ -21,7 +28,6 @@ export async function middleware(request: NextRequest) {
     return redirectResponse;
   };
 
-  const pathname = request.nextUrl.pathname;
   const publicRoutes = ['/login', '/auth/callback', '/auth/confirm', '/feedback'];
   const isOnPublicRoute = publicRoutes.some(route => pathname.startsWith(route));
   const isOnLogin = pathname === '/login';

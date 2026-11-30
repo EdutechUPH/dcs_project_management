@@ -138,7 +138,7 @@ Videos that reached Review before these triggers existed keep `delivered_at = NU
 | `src/lib/supabase/server.ts` | Server Components, Server Actions | The default. Respects Row Level Security as the signed-in user. |
 | `src/lib/supabase/client.ts` | Client Components | Browser-side, anon key. |
 | `src/lib/supabase/middleware.ts` | `src/middleware.ts` only | Refreshes the auth cookie on each page request. |
-| `src/lib/supabase/service.ts` | **`src/app/feedback/[slug]/actions.ts` and nowhere else** | Service role key — **bypasses RLS entirely**. |
+| `src/lib/supabase/service.ts` | **Public feedback flow only (`src/app/feedback/[slug]/*` & `src/app/api/feedback/submit/route.ts`)** | Service role key — **bypasses RLS entirely**. |
 
 The service client is confined to the feedback flow because lecturers are **not** users of this app: they arrive at a public `/feedback/<slug>` URL with no account, so no RLS policy can authorise their writes. Spreading this client anywhere else removes row-level security from that code path. `AI_README.md` §10 states this as a rule; the confinement is currently real and verifiable with `grep -rn "createServiceClient" src/`.
 
