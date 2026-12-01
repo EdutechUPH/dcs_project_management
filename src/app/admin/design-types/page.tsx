@@ -11,17 +11,28 @@ export const revalidate = 0;
 export default async function DesignTypesPage() {
   const supabase = await createClient();
 
-  const [designTypesRes, projectsRes] = await Promise.all([
+  const [designTypesRes, deliverablesRes, projectsRes] = await Promise.all([
     supabase.from('design_types').select('id, name').order('name'),
-    supabase.from('projects').select('design_types'),
+    supabase.from('project_deliverables').select('project_id, deliverable_type'),
+    supabase.from('projects').select('id, design_types'),
   ]);
 
   const migrationMissing = designTypesRes.error?.code === '42P01';
   const designTypes = designTypesRes.data ?? [];
 
+  // Count usage from actual project_deliverables first, falling back to legacy projects.design_types
   const usageCounts = new Map<string, number>();
+  const projectsWithDeliverables = new Set<number>();
+  if (!deliverablesRes.error && deliverablesRes.data) {
+    for (const d of deliverablesRes.data) {
+      if (typeof d.project_id === 'number') projectsWithDeliverables.add(d.project_id);
+      const key = String(d.deliverable_type ?? '').trim().toLowerCase();
+      if (key) usageCounts.set(key, (usageCounts.get(key) ?? 0) + 1);
+    }
+  }
   if (!projectsRes.error) {
     for (const p of projectsRes.data ?? []) {
+      if (projectsWithDeliverables.has(p.id)) continue;
       if (Array.isArray(p.design_types)) {
         for (const t of p.design_types) {
           const key = String(t).trim().toLowerCase();

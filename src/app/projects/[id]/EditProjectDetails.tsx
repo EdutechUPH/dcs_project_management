@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useMemo, useTransition, useActionState } from 'react';
+import { useState, useMemo, useRef, useTransition, useActionState } from 'react';
 import {
   Camera,
   Check,
@@ -9,13 +9,13 @@ import {
   FolderOpen,
   Link2,
   Mic,
-  Palette,
   Pencil,
   PlusCircle,
   Presentation,
   Share2,
   StickyNote,
   Trash2,
+  X,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { updateProjectDetails, deleteProject, toggleProjectStatus } from './actions';
@@ -104,21 +104,26 @@ export default function EditProjectDetails({
 }: EditProjectDetailsProps) {
   const initialCategory = normalizeCategory(project.project_category);
   const initialScope = normalizeWorkScope(project.work_scope, project.project_type);
-  const initialDesignTypes = Array.isArray(project.design_types) ? project.design_types : [];
 
+  const sectionRef = useRef<HTMLDivElement>(null);
   const [isEditing, setIsEditing] = useState(false);
   const [category, setCategory] = useState<ProjectCategory>(initialCategory);
   const [selectedTermId, setSelectedTermId] = useState(
     project.term_id ? String(project.term_id) : '',
   );
   const [workScope, setWorkScope] = useState<string[]>(initialScope);
-  const [selectedDesignTypes, setSelectedDesignTypes] = useState<string[]>(initialDesignTypes);
   const [selectedCoverageTypes, setSelectedCoverageTypes] = useState<string[]>(
     project.category_specs?.coverage_types ?? [],
   );
   const [selectedPlatforms, setSelectedPlatforms] = useState<string[]>(
     project.category_specs?.platforms ?? [],
   );
+
+  const scrollCardIntoView = () => {
+    requestAnimationFrame(() => {
+      sectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    });
+  };
   const [requesterValue, setRequesterValue] = useState(project.requester_name || '');
   const [useCustomUnit, setUseCustomUnit] = useState(
     Boolean(project.requester_name && !masterLists.universityUnits.includes(project.requester_name)),
@@ -254,13 +259,6 @@ export default function EditProjectDetails({
     setIsDirty(true);
   };
 
-  const toggleDesignType = (name: string) => {
-    setSelectedDesignTypes(prev =>
-      prev.includes(name) ? prev.filter(t => t !== name) : [...prev, name],
-    );
-    setIsDirty(true);
-  };
-
   const toggleCoverageType = (name: string) => {
     setSelectedCoverageTypes(prev =>
       prev.includes(name) ? prev.filter(t => t !== name) : [...prev, name],
@@ -281,17 +279,13 @@ export default function EditProjectDetails({
     category === 'Podcast' ||
     category === 'Social Media';
 
-  const isGraphicDesignActive =
-    category === 'Graphic Design' || workScope.includes('Graphic Design');
-
-  // Include any legacy saved design types that were later deleted from Admin so they remain toggleable
-  const allDesignTypeOptions = Array.from(
-    new Set([...masterLists.designTypes, ...selectedDesignTypes]),
-  );
-
   const handleCancel = () => {
-    if (isDirty) setShowConfirm(true);
-    else setIsEditing(false);
+    if (isDirty) {
+      setShowConfirm(true);
+    } else {
+      setIsEditing(false);
+      scrollCardIntoView();
+    }
   };
 
   const resetForm = () => {
@@ -300,7 +294,8 @@ export default function EditProjectDetails({
     setCategory(initialCategory);
     setSelectedTermId(project.term_id ? String(project.term_id) : '');
     setWorkScope(initialScope);
-    setSelectedDesignTypes(initialDesignTypes);
+    setSelectedCoverageTypes(project.category_specs?.coverage_types ?? []);
+    setSelectedPlatforms(project.category_specs?.platforms ?? []);
     setRequesterValue(project.requester_name || '');
     setUseCustomUnit(
       Boolean(
@@ -310,6 +305,7 @@ export default function EditProjectDetails({
     setSelectedFaculty(project.faculty_id ? String(project.faculty_id) : '');
     setSelectedProdi(project.prodi_id ? String(project.prodi_id) : '');
     setSelectedLecturerId(project.lecturer_id ? String(project.lecturer_id) : '');
+    scrollCardIntoView();
   };
 
   const statusSelectStyle =
@@ -360,14 +356,30 @@ export default function EditProjectDetails({
 
   if (isEditing) {
     return (
-      <>
+      <div
+        ref={sectionRef}
+        key="edit"
+        className="scroll-mt-6 animate-in fade-in-0 slide-in-from-top-1 duration-200"
+      >
         <FormSectionCard
           icon={<Pencil className="h-4.5 w-4.5" />}
           title="Edit Project Details"
           description="Update category, services, schedule, academic unit, folder link, or notes."
           accent="brand"
           badge={isDirty ? 'Unsaved changes' : undefined}
-          action={statusControl}
+          action={
+            <div className="flex flex-wrap items-center gap-2.5">
+              {statusControl}
+              <button
+                type="button"
+                onClick={handleCancel}
+                className="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 text-xs font-semibold text-slate-700 shadow-2xs transition-colors hover:bg-slate-50"
+              >
+                <X className="h-3.5 w-3.5" />
+                Close
+              </button>
+            </div>
+          }
         >
           <form
             action={async formData => {
@@ -378,6 +390,7 @@ export default function EditProjectDetails({
               }
               setIsEditing(false);
               setIsDirty(false);
+              scrollCardIntoView();
               toast.success('Project details saved');
             }}
           >
@@ -762,95 +775,6 @@ export default function EditProjectDetails({
                 />
               </div>
 
-              {isGraphicDesignActive && (
-                <div className="space-y-4 rounded-xl border border-violet-200/80 bg-violet-50/30 p-4 md:col-span-2">
-                  <input type="hidden" name="design_fields_present" value="1" />
-                  {selectedDesignTypes.map(t => (
-                    <input key={t} type="hidden" name="design_types" value={t} />
-                  ))}
-
-                  <div className="flex items-center gap-2 text-sm font-semibold text-violet-900">
-                    <Palette className="h-4 w-4 text-violet-600" />
-                    Graphic Design Details
-                  </div>
-
-                  <div>
-                    <FieldLabel hint="(select all that apply)">Design Type</FieldLabel>
-                    <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2 md:grid-cols-3">
-                      {allDesignTypeOptions.map(typeName => {
-                        const active = selectedDesignTypes.includes(typeName);
-                        return (
-                          <button
-                            key={typeName}
-                            type="button"
-                            onClick={() => toggleDesignType(typeName)}
-                            aria-pressed={active}
-                            className={cn(
-                              'flex w-full cursor-pointer items-center gap-2.5 rounded-xl border px-3 py-2 text-left text-sm font-medium transition-all',
-                              active
-                                ? 'border-[var(--brand)] bg-[var(--brand-soft)] text-[color:var(--brand-ink)] shadow-2xs ring-1 ring-[var(--brand-ring)]'
-                                : 'border-slate-300/90 bg-white text-slate-700 hover:border-slate-400',
-                            )}
-                          >
-                            <span
-                              className={cn(
-                                'flex h-4.5 w-4.5 shrink-0 items-center justify-center rounded-[5px] border transition-colors',
-                                active
-                                  ? 'border-[var(--brand)] bg-[var(--brand)] text-white'
-                                  : 'border-slate-300 bg-white',
-                              )}
-                            >
-                              {active && <Check className="h-3 w-3" strokeWidth={3} />}
-                            </span>
-                            <span className="truncate">{typeName}</span>
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
-
-                  <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-                    <div className="sm:col-span-2">
-                      <FieldLabel htmlFor="edit_design_target_channel">Platform / Placement</FieldLabel>
-                      <input
-                        type="text"
-                        name="design_target_channel"
-                        id="edit_design_target_channel"
-                        defaultValue={project.design_specs?.target_channel ?? ''}
-                        onChange={handleValuesChange}
-                        placeholder="e.g. Instagram, Email, Campus TV"
-                        className={cn(FIELD_INPUT_CLASS, 'mt-1.5 bg-white')}
-                      />
-                    </div>
-                    <div>
-                      <FieldLabel htmlFor="edit_design_deliverable_count">Designs / Variants</FieldLabel>
-                      <input
-                        type="number"
-                        min={1}
-                        max={100}
-                        name="design_deliverable_count"
-                        id="edit_design_deliverable_count"
-                        defaultValue={project.design_specs?.deliverable_count ?? ''}
-                        onChange={handleValuesChange}
-                        className={cn(FIELD_INPUT_CLASS, 'mt-1.5 bg-white')}
-                      />
-                    </div>
-                  </div>
-
-                  <div>
-                    <FieldLabel htmlFor="edit_design_copy_notes">Key Text / Design Brief</FieldLabel>
-                    <textarea
-                      name="design_copy_notes"
-                      id="edit_design_copy_notes"
-                      rows={2}
-                      defaultValue={project.design_specs?.copy_notes ?? ''}
-                      onChange={handleValuesChange}
-                      className={cn(FIELD_INPUT_CLASS, 'mt-1.5 resize-y bg-white')}
-                    />
-                  </div>
-                </div>
-              )}
-
               {/* Category-Specific Brief (Workshop / Event Documentation / Podcast / Social Media) */}
               {isCategoryBriefActive && (
                 <div
@@ -1219,7 +1143,7 @@ export default function EditProjectDetails({
             }}
           />
         )}
-      </>
+      </div>
     );
   }
 
@@ -1233,25 +1157,30 @@ export default function EditProjectDetails({
     (categoryCfg.requireAcademicUnit && !project.requester_name);
 
   return (
-    <FormSectionCard
-      icon={<FileText className="h-4.5 w-4.5" />}
-      title="Project Details"
-      accent="brand"
-      compact
-      action={
-        <div className="flex flex-wrap items-center gap-3">
-          {statusControl}
-          <button
-            type="button"
-            onClick={() => setIsEditing(true)}
-            className={BRAND_GHOST_BUTTON_CLASS}
-          >
-            <Pencil className="h-3.5 w-3.5" />
-            Edit Details
-          </button>
-        </div>
-      }
+    <div
+      ref={sectionRef}
+      key="view"
+      className="scroll-mt-6 animate-in fade-in-0 slide-in-from-top-1 duration-200"
     >
+      <FormSectionCard
+        icon={<FileText className="h-4.5 w-4.5" />}
+        title="Project Details"
+        accent="brand"
+        compact
+        action={
+          <div className="flex flex-wrap items-center gap-3">
+            {statusControl}
+            <button
+              type="button"
+              onClick={() => setIsEditing(true)}
+              className={BRAND_GHOST_BUTTON_CLASS}
+            >
+              <Pencil className="h-3.5 w-3.5" />
+              Edit Details
+            </button>
+          </div>
+        }
+      >
       {missingAcademicOrUnit && (
         <div className="mb-4 flex flex-wrap items-center justify-between gap-2.5 rounded-xl border border-amber-200 bg-amber-50/90 px-3.5 py-2.5 text-xs text-amber-950">
           <span className="font-medium">
@@ -1293,81 +1222,6 @@ export default function EditProjectDetails({
           )
         )}
       </dl>
-
-      {((project.design_types && project.design_types.length > 0) ||
-        (project.design_specs && Object.keys(project.design_specs).length > 0)) && (
-        <div className="mt-4 rounded-xl border border-violet-200/80 bg-violet-50/35 p-4">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <span className="inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-violet-900">
-              <Palette className="h-3.5 w-3.5 text-violet-600" />
-              Graphic Design Brief
-            </span>
-            {(project.design_specs?.output_medium || project.design_specs?.deliverable_count) && (
-              <span className="text-xs font-medium text-violet-800">
-                {[
-                  project.design_specs?.output_medium,
-                  project.design_specs?.deliverable_count
-                    ? `${project.design_specs.deliverable_count} ${
-                        project.design_specs.deliverable_count === 1 ? 'design' : 'designs'
-                      }`
-                    : null,
-                ]
-                  .filter(Boolean)
-                  .join(' · ')}
-              </span>
-            )}
-          </div>
-
-          {project.design_types && project.design_types.length > 0 && (
-            <div className="mt-2.5 flex flex-wrap gap-1.5">
-              {project.design_types.map(t => (
-                <span
-                  key={t}
-                  className="rounded-md border border-violet-200 bg-white px-2.5 py-0.5 text-xs font-semibold text-violet-800"
-                >
-                  {t}
-                </span>
-              ))}
-            </div>
-          )}
-
-          {(project.design_specs?.dimensions || project.design_specs?.target_channel) && (
-            <dl className="mt-3 grid grid-cols-1 gap-x-6 gap-y-2.5 sm:grid-cols-2">
-              {project.design_specs?.dimensions && (
-                <CompactDetail label="Size / Dimensions" value={project.design_specs.dimensions} />
-              )}
-              {project.design_specs?.target_channel && (
-                <CompactDetail
-                  label="Platform / Placement"
-                  value={project.design_specs.target_channel}
-                />
-              )}
-            </dl>
-          )}
-
-          {project.design_specs?.reference_url && (
-            <div className="mt-3 flex items-center gap-2 text-sm">
-              <Link2 className="h-4 w-4 shrink-0 text-slate-400" />
-              <span className="shrink-0 font-medium text-slate-500">Reference:</span>
-              <a
-                href={project.design_specs.reference_url}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex min-w-0 items-center gap-1 font-medium text-[color:var(--brand)] hover:underline"
-              >
-                <span className="truncate">{project.design_specs.reference_url}</span>
-                <ExternalLink className="h-3.5 w-3.5 shrink-0" />
-              </a>
-            </div>
-          )}
-
-          {project.design_specs?.copy_notes && (
-            <p className="mt-3 whitespace-pre-wrap rounded-lg border border-violet-200/70 bg-white/80 px-3 py-2 text-sm leading-relaxed text-slate-700">
-              {project.design_specs.copy_notes}
-            </p>
-          )}
-        </div>
-      )}
 
       {/* Read-only Category Brief Card (Workshop / Event Documentation / Podcast / Social Media) */}
       {isCategoryBriefActive &&
@@ -1527,6 +1381,7 @@ export default function EditProjectDetails({
           )}
         </div>
       )}
-    </FormSectionCard>
+      </FormSectionCard>
+    </div>
   );
 }
