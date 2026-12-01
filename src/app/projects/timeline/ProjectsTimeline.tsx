@@ -98,7 +98,7 @@ export default function ProjectsTimeline({
   hasExactHistoryTable,
 }: ProjectsTimelineProps) {
   const [groupBy, setGroupBy] = useState<GroupByMode>('urgency');
-  const [zoom, setZoom] = useState<ZoomMode>('week');
+  const [zoom, setZoom] = useState<ZoomMode>('term');
   const [showShifts, setShowShifts] = useState(true);
   const [showGuide, setShowGuide] = useState(false);
   const [expandedIds, setExpandedIds] = useState<Set<number>>(() => new Set());

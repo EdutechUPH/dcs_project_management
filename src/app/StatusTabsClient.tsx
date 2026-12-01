@@ -74,7 +74,7 @@ export default function StatusTabsClient({
         <div
           role="tablist"
           aria-label="Project status"
-          className="flex items-center gap-1 overflow-x-auto"
+          className="flex flex-wrap items-center gap-1"
         >
           {TABS.map(tab => {
             const active = statusFilter === tab.value;
@@ -86,7 +86,7 @@ export default function StatusTabsClient({
                 aria-selected={active}
                 onClick={() => navigate(tab.value)}
                 className={cn(
-                  'relative -mb-px flex shrink-0 cursor-pointer items-center gap-2 border-b-2 px-3 py-3 text-[13.5px] font-medium transition-colors duration-150',
+                  'relative flex shrink-0 cursor-pointer items-center gap-2 border-b-2 px-3 py-3 text-[13.5px] font-medium transition-colors duration-150',
                   active
                     ? 'border-[var(--brand)] font-semibold text-slate-900'
                     : 'border-transparent text-slate-600 hover:border-slate-300 hover:text-slate-900',
