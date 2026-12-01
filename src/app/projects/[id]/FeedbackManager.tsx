@@ -12,7 +12,8 @@ import {
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { requestFeedback } from './actions';
-import { type Video } from '@/lib/types';
+import { type ProjectDeliverable, type Video } from '@/lib/types';
+import { type ProjectCategory } from '@/lib/project-categories';
 import { formatDate } from '@/lib/dates';
 import { cn } from '@/lib/utils';
 import {
@@ -38,15 +39,22 @@ type FeedbackSubmissionDetail = {
 
 type FeedbackManagerProps = {
   projectId: number;
+  projectCategory?: ProjectCategory;
   feedbackSubmission: FeedbackSubmissionDetail;
   videos: Video[];
+  deliverables?: ProjectDeliverable[];
 };
 
 export default function FeedbackManager({
   projectId,
+  projectCategory = 'Course Video',
   feedbackSubmission,
   videos,
+  deliverables = [],
 }: FeedbackManagerProps) {
+  const isCourseVideo = projectCategory === 'Course Video';
+  const sectionTitle = isCourseVideo ? 'Lecturer Feedback' : 'Client / Unit Feedback';
+  const audienceLabel = isCourseVideo ? 'lecturer' : 'client';
   const [uuid, setUuid] = useState(feedbackSubmission?.submission_uuid || null);
   const [slug, setSlug] = useState(feedbackSubmission?.slug || null);
   const [error, setError] = useState('');
@@ -66,9 +74,14 @@ export default function FeedbackManager({
     setError('');
 
     const reviewableVideos = videos.filter(v => ['Review', 'Done'].includes(v.status));
+    const reviewableDeliverables = deliverables.filter(d => ['Review', 'Done'].includes(d.status));
+    const hasTrackedItems = videos.length > 0 || deliverables.length > 0;
 
-    if (reviewableVideos.length === 0) {
-      const msg = 'Cannot request review. No videos are completed/ready for review.';
+    if (hasTrackedItems && reviewableVideos.length === 0 && reviewableDeliverables.length === 0) {
+      const msg =
+        videos.length === 0
+          ? 'Cannot request review yet. Move at least one deliverable to Review or Done first.'
+          : 'Cannot request review. No videos or deliverables are ready for review yet.';
       toast.error(msg);
       setError(msg);
       return;
@@ -128,7 +141,7 @@ export default function FeedbackManager({
     return (
       <FormSectionCard
         icon={<CheckCircle2 className="h-4.5 w-4.5" />}
-        title="Lecturer Feedback"
+        title={sectionTitle}
         description={`Submitted on ${formatDate(feedbackSubmission?.submitted_at)}`}
         accent="emerald"
         compact
@@ -183,9 +196,13 @@ export default function FeedbackManager({
     );
   }
 
-  const hasRevisionRequest = videos.some(
+  const hasVideoRevision = videos.some(
     v => v.status === 'Video Editing' && Boolean(v.revision_notes),
   );
+  const hasDeliverableRevision = deliverables.some(
+    d => d.status === 'In Progress' && Boolean(d.revision_notes),
+  );
+  const hasRevisionRequest = hasVideoRevision || hasDeliverableRevision;
 
   return (
     <div className="space-y-6">
@@ -198,15 +215,17 @@ export default function FeedbackManager({
             <div>
               <div className="flex flex-wrap items-center gap-2">
                 <h3 className="text-[15px] font-semibold text-amber-950">
-                  Awaiting Video Revision
+                  {hasDeliverableRevision && !hasVideoRevision
+                    ? 'Awaiting Deliverable Revision'
+                    : 'Awaiting Revision'}
                 </h3>
                 <span className="rounded-full bg-amber-200/80 px-2 py-0.5 text-[11px] font-semibold text-amber-900">
                   Review Received
                 </span>
               </div>
               <p className="mt-1 text-sm text-amber-900/80">
-                The lecturer requested revisions on one or more videos. Check the highlighted notes
-                in the video list.
+                The {audienceLabel} requested revisions. Check the highlighted notes in the{' '}
+                {hasDeliverableRevision && !hasVideoRevision ? 'deliverables list' : 'items list'}.
               </p>
             </div>
           </div>
@@ -215,7 +234,7 @@ export default function FeedbackManager({
 
       <FormSectionCard
         icon={<MessageSquare className="h-4.5 w-4.5" />}
-        title="Lecturer Feedback"
+        title={sectionTitle}
         accent="brand"
         compact
         badge={uuid ? 'Pending' : undefined}
@@ -223,7 +242,7 @@ export default function FeedbackManager({
         {feedbackLink ? (
           <div className="space-y-3">
             <p className="text-sm text-slate-600">
-              Share this secure review &amp; feedback link with the lecturer:
+              Share this secure review &amp; feedback link with the {audienceLabel}:
             </p>
             <div className="relative">
               <Link2
@@ -254,8 +273,7 @@ export default function FeedbackManager({
         ) : (
           <div className="space-y-3">
             <p className="text-sm text-slate-600">
-              Generate a unique link once videos are ready for lecturer review and end-of-project
-              feedback.
+              Generate a unique review &amp; satisfaction survey link for the {audienceLabel}.
             </p>
             <button
               type="button"

@@ -2,7 +2,12 @@
 import { createServiceClient } from '@/lib/supabase/service';
 import { notFound } from 'next/navigation';
 import FeedbackDashboard from './FeedbackDashboard';
-import { type Project, type VideoFeedbackLog } from '@/lib/types';
+import {
+  type DeliverableFeedbackLog,
+  type Project,
+  type ProjectDeliverable,
+  type VideoFeedbackLog,
+} from '@/lib/types';
 
 export const revalidate = 0;
 
@@ -99,12 +104,51 @@ export default async function FeedbackPage({
     }
   }
 
+  const deliverablesRes = await supabase
+    .from('project_deliverables')
+    .select('*')
+    .eq('project_id', projectId)
+    .order('position', { ascending: true })
+    .order('id', { ascending: true });
+
+  const deliverables: ProjectDeliverable[] = deliverablesRes.error
+    ? []
+    : ((deliverablesRes.data ?? []) as ProjectDeliverable[]);
+
+  const deliverableIds = deliverables.map(d => d.id);
+  const externalLogsByDeliverable: Record<number, DeliverableFeedbackLog[]> = {};
+
+  if (deliverableIds.length > 0) {
+    const dLogsRes = await supabase
+      .from('deliverable_feedback_log')
+      .select(
+        'id, deliverable_id, feedback_text, created_at, status_context, author_type, author_name, visibility',
+      )
+      .in('deliverable_id', deliverableIds)
+      .neq('visibility', 'internal')
+      .order('created_at', { ascending: false });
+
+    if (!dLogsRes.error && dLogsRes.data) {
+      for (const log of dLogsRes.data as DeliverableFeedbackLog[]) {
+        if (log.visibility === 'internal' || log.author_type === 'id' || log.author_type === 'admin') {
+          continue;
+        }
+        if (!externalLogsByDeliverable[log.deliverable_id]) {
+          externalLogsByDeliverable[log.deliverable_id] = [];
+        }
+        externalLogsByDeliverable[log.deliverable_id].push(log);
+      }
+    }
+  }
+
   return (
     <FeedbackDashboard
       project={project as unknown as Project}
       submissionUuid={submissionUuid}
       submittedAt={submittedAt}
       initialExternalLogs={externalLogsByVideo}
+      initialDeliverables={deliverables}
+      initialDeliverableLogs={externalLogsByDeliverable}
     />
   );
 }

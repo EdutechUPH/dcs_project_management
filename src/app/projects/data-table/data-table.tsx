@@ -52,7 +52,10 @@ export function DataTable<TData, TValue>({
         getExpandedRowModel: getExpandedRowModel(),
         getRowCanExpand: (row) => {
             const proj = row.original as unknown as Project
-            return Array.isArray(proj?.videos) && proj.videos.length > 0
+            const hasVideos = Array.isArray(proj?.videos) && proj.videos.length > 0
+            const hasDeliverables =
+                Array.isArray(proj?.project_deliverables) && proj.project_deliverables.length > 0
+            return hasVideos || hasDeliverables
         },
     })
 

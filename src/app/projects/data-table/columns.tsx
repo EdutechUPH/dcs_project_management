@@ -134,13 +134,19 @@ export const columns: ColumnDef<Project>[] = [
         header: "Progress",
         cell: ({ row }) => {
             const project = row.original
-            const totalCount = project.videos.length
-            const doneCount = project.videos.filter((v) => v.status === 'Done').length
+            const videos = project.videos ?? []
+            const deliverables = project.project_deliverables ?? []
+            const totalVideos = videos.length
+            const doneVideos = videos.filter((v) => v.status === 'Done').length
+            const totalDeliverables = deliverables.length
+            const doneDeliverables = deliverables.filter((d) => d.status === 'Done').length
+            const totalCount = totalVideos + totalDeliverables
+            const doneCount = doneVideos + doneDeliverables
             const progress = totalCount > 0 ? (doneCount / totalCount) * 100 : 0
             const complete = totalCount > 0 && doneCount === totalCount
+            const deliverablesOnly = totalVideos === 0 && totalDeliverables > 0
 
-            // Projects with 0 videos (e.g. Graphic Design, Live Stream, Event photo coverage)
-            // show their service tags instead of an empty 0/0 bar.
+            // Projects with 0 videos AND 0 deliverables show their service tags instead of an empty 0/0 bar.
             if (totalCount === 0) {
                 const scope = normalizeWorkScope(project.work_scope, project.project_type)
                 return (
@@ -167,7 +173,13 @@ export const columns: ColumnDef<Project>[] = [
                         e.stopPropagation()
                         row.toggleExpanded()
                     }}
-                    title={row.getIsExpanded() ? "Hide video list" : "Click to preview videos"}
+                    title={
+                        row.getIsExpanded()
+                            ? "Hide items"
+                            : deliverablesOnly
+                                ? "Click to preview deliverables"
+                                : "Click to preview items"
+                    }
                     className="-mx-1.5 flex cursor-pointer items-center gap-2 rounded-md px-1.5 py-1 transition-colors duration-150 hover:bg-slate-200/60"
                 >
                     <div
@@ -179,12 +191,19 @@ export const columns: ColumnDef<Project>[] = [
                             className="h-full rounded-full transition-[width]"
                             style={{
                                 width: `${progress}%`,
-                                background: complete ? STATUS.good : SERIES[0],
+                                background: complete
+                                    ? STATUS.good
+                                    : deliverablesOnly
+                                        ? '#7c3aed'
+                                        : SERIES[0],
                             }}
                         />
                     </div>
                     <span className="whitespace-nowrap text-xs font-medium tabular-nums text-slate-600">
                         {doneCount}/{totalCount}
+                        {deliverablesOnly && (
+                            <span className="ml-1 text-[11px] font-normal text-slate-400">items</span>
+                        )}
                     </span>
                 </button>
             )
@@ -206,6 +225,11 @@ export const columns: ColumnDef<Project>[] = [
                 )
             }
 
+            const hasVideos = (project.videos?.length ?? 0) > 0
+            const hasDeliverables = (project.project_deliverables?.length ?? 0) > 0
+            const itemSingular = hasVideos && !hasDeliverables ? 'video' : !hasVideos && hasDeliverables ? 'deliverable' : 'item'
+            const itemPlural = hasVideos && !hasDeliverables ? 'videos' : !hasVideos && hasDeliverables ? 'deliverables' : 'items'
+
             if (dl.kind === 'all_items_done') {
                 return (
                     <div className="whitespace-nowrap">
@@ -213,7 +237,7 @@ export const columns: ColumnDef<Project>[] = [
                             {formatDate(project.due_date)}
                         </div>
                         <div className="text-xs font-medium text-emerald-700">
-                            All videos done
+                            All {itemPlural} done
                         </div>
                     </div>
                 )
@@ -226,7 +250,7 @@ export const columns: ColumnDef<Project>[] = [
                             {formatDate(project.due_date)}
                         </div>
                         <div className="text-xs font-medium text-blue-700">
-                            {dl.reviewCount} in lecturer review
+                            {dl.reviewCount} in client review
                         </div>
                     </div>
                 )
@@ -235,7 +259,7 @@ export const columns: ColumnDef<Project>[] = [
             if (dl.kind === 'team_overdue') {
                 const sub =
                     dl.totalItemCount > 0 && dl.overdueItemCount > 0
-                        ? `${dl.daysLate}d late · ${dl.overdueItemCount} ${dl.overdueItemCount === 1 ? 'video' : 'videos'}`
+                        ? `${dl.daysLate}d late · ${dl.overdueItemCount} ${dl.overdueItemCount === 1 ? itemSingular : itemPlural}`
                         : `${dl.daysLate} ${dl.daysLate === 1 ? 'day' : 'days'} late`
                 return (
                     <div
@@ -265,7 +289,7 @@ export const columns: ColumnDef<Project>[] = [
                                 {deadlineLabel(dl.daysLeft)}
                             </div>
                         ) : dl.isPerItemDeadline ? (
-                            <div className="text-xs text-gray-400">Next video due</div>
+                            <div className="text-xs text-gray-400">Next {itemSingular} due</div>
                         ) : null}
                     </div>
                 )
@@ -276,13 +300,21 @@ export const columns: ColumnDef<Project>[] = [
     },
     {
         id: "expander",
-        header: () => <span className="sr-only">Expand videos</span>,
+        header: () => <span className="sr-only">Expand items</span>,
         cell: ({ row }) => {
             const videoCount = row.original.videos?.length ?? 0
-            if (videoCount === 0) {
+            const deliverableCount = row.original.project_deliverables?.length ?? 0
+            const itemCount = videoCount + deliverableCount
+            if (itemCount === 0) {
                 return <span className="inline-block h-8 w-8" aria-hidden />
             }
             const expanded = row.getIsExpanded()
+            const itemWord =
+                videoCount > 0 && deliverableCount === 0
+                    ? itemCount === 1 ? "video" : "videos"
+                    : videoCount === 0 && deliverableCount > 0
+                        ? itemCount === 1 ? "deliverable" : "deliverables"
+                        : itemCount === 1 ? "item" : "items"
             return (
                 <button
                     type="button"
@@ -291,8 +323,8 @@ export const columns: ColumnDef<Project>[] = [
                         row.toggleExpanded()
                     }}
                     aria-expanded={expanded}
-                    aria-label={expanded ? "Collapse video list" : `Preview ${videoCount} videos`}
-                    title={expanded ? "Hide videos" : `Show ${videoCount} ${videoCount === 1 ? "video" : "videos"}`}
+                    aria-label={expanded ? `Collapse ${itemWord}` : `Preview ${itemCount} ${itemWord}`}
+                    title={expanded ? `Hide ${itemWord}` : `Show ${itemCount} ${itemWord}`}
                     className={cn(
                         "inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-lg border shadow-2xs transition-colors duration-150",
                         expanded

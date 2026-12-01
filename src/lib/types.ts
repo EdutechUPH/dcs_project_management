@@ -87,7 +87,22 @@ export interface ProjectDeliverable {
   completed_at?: string | null;
   asset_url?: string | null;
   notes?: string | null;
+  revision_notes?: string | null;
+  revision_source?: 'lecturer' | 'id' | 'admin' | null;
+  revision_author_name?: string | null;
   position: number;
+}
+
+export interface DeliverableFeedbackLog {
+  id: number;
+  deliverable_id: number;
+  feedback_text: string;
+  created_at: string;
+  status_context: string | null;
+  author_type?: VideoFeedbackAuthorType | null;
+  author_name?: string | null;
+  author_id?: string | null;
+  visibility?: 'external' | 'internal' | null;
 }
 
 export interface Assignment {
@@ -126,6 +141,26 @@ export interface DesignSpecs {
   copy_notes?: string;
 }
 
+/** Category-specific structured brief for Workshop, Event Documentation, Podcast, Social Media. */
+export interface CategorySpecs {
+  // Workshop & Event Documentation
+  venue_or_link?: string;
+  event_time?: string;
+  target_audience?: string;
+  expected_participants?: string;
+  speaker_or_host?: string;
+  materials_url?: string;
+  coverage_types?: string[];
+  onsite_pic?: string;
+  // Podcast
+  episode_label?: string;
+  guests?: string;
+  podcast_format?: string;
+  // Social Media
+  platforms?: string[];
+  campaign_brief?: string;
+}
+
 export interface Project {
   id: number;
   created_at: string; // Added requested date
@@ -144,6 +179,7 @@ export interface Project {
   taping_end_date?: string | null;
   design_types?: string[] | null;
   design_specs?: DesignSpecs | null;
+  category_specs?: CategorySpecs | null;
   lecturers: { name: string } | null;
   faculties?: { name: string } | null;
   prodi: { name: string, faculties?: { name: string } | null } | null;

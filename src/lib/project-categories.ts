@@ -572,3 +572,103 @@ export function isVideoAi(
 ): boolean {
   return Boolean(video?.is_ai_video) || isProjectAiOnly(workScope);
 }
+
+/** Category-tailored deliverable types (with live Admin design_types merged in). */
+export function deliverableTypesForCategory(
+  category: string | null | undefined,
+  adminDesignTypes: readonly string[] = DEFAULT_DESIGN_TYPES,
+): string[] {
+  const cat = normalizeCategory(category);
+  const designList = adminDesignTypes.length > 0 ? [...adminDesignTypes] : [...DEFAULT_DESIGN_TYPES];
+
+  switch (cat) {
+    case 'Graphic Design':
+      return Array.from(new Set([...designList, 'Copywriting / Caption', 'Other Deliverable']));
+    case 'Workshop':
+      return Array.from(
+        new Set([
+          'Slide Deck / Presentation',
+          'Handout / Workbook',
+          'Certificate',
+          'Event Photo Set',
+          'Attendance / Survey Form',
+          'Poster / Banner',
+          'Live Stream',
+          ...designList,
+          'Other Deliverable',
+        ]),
+      );
+    case 'Event Documentation':
+      return Array.from(
+        new Set([
+          'Event Photo Set',
+          'Raw Footage Archive',
+          'Highlight Reel',
+          'Live Stream',
+          'Social Recap Post',
+          'Poster / Banner',
+          'Other Deliverable',
+        ]),
+      );
+    case 'Podcast':
+      return Array.from(
+        new Set([
+          'Episode Thumbnail / Cover Art',
+          'Show Notes / Transcript',
+          'Social Audiogram / Clip',
+          'Live Stream',
+          'Copywriting / Caption',
+          ...designList,
+          'Other Deliverable',
+        ]),
+      );
+    case 'Social Media':
+      return Array.from(
+        new Set([
+          'IG Carousel',
+          'Static Social Post',
+          'Story Set',
+          'Copywriting / Caption',
+          'Thumbnail / Cover',
+          'Campaign Calendar',
+          ...designList,
+          'Other Deliverable',
+        ]),
+      );
+    default:
+      return Array.from(
+        new Set([
+          ...designList,
+          'Slide Deck / Presentation',
+          'Copywriting / Caption',
+          'Event Photo Set',
+          'Live Stream',
+          'Other Deliverable',
+        ]),
+      );
+  }
+}
+
+export const SOCIAL_PLATFORM_OPTIONS = [
+  'Instagram Reels',
+  'Instagram Feed / Carousel',
+  'Instagram Story',
+  'TikTok',
+  'YouTube Shorts',
+  'YouTube',
+  'LinkedIn',
+  'Website / Banner',
+] as const;
+
+export const EVENT_COVERAGE_OPTIONS = [
+  'Photo Documentation',
+  'Video Documentation',
+  'Live Streaming',
+  'Same-Day / Highlight Edit',
+] as const;
+
+export const PODCAST_FORMAT_OPTIONS = [
+  'Video + Audio Podcast',
+  'Audio-Only Podcast',
+  'Live Streamed Podcast',
+] as const;

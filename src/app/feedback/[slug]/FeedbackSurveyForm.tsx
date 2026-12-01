@@ -15,39 +15,47 @@ type RatingKey =
   | 'rating_final_product'
   | 'rating_recommendation';
 
-const RATING_QUESTIONS: { key: RatingKey; number: number; question: string }[] = [
-  {
-    key: 'rating_pre_production',
-    number: 1,
-    question:
-      'The pre-production process (planning, consultation, coordination) was clear and helpful.',
-  },
-  {
-    key: 'rating_communication',
-    number: 2,
-    question: 'Communication with the Digital Content Specialist team was effective.',
-  },
-  {
-    key: 'rating_quality',
-    number: 3,
-    question: 'The quality of the video and audio production was satisfactory.',
-  },
-  {
-    key: 'rating_timeliness',
-    number: 4,
-    question: 'The project was completed in a timely manner.',
-  },
-  {
-    key: 'rating_final_product',
-    number: 5,
-    question: 'I am satisfied with the final edited video result.',
-  },
-  {
-    key: 'rating_recommendation',
-    number: 6,
-    question: 'I would recommend this video production service to colleagues or other units.',
-  },
-];
+function getRatingQuestions(hasVideos: boolean): { key: RatingKey; number: number; question: string }[] {
+  return [
+    {
+      key: 'rating_pre_production',
+      number: 1,
+      question:
+        'The pre-production process (planning, consultation, coordination) was clear and helpful.',
+    },
+    {
+      key: 'rating_communication',
+      number: 2,
+      question: 'Communication with the Digital Content Specialist team was effective.',
+    },
+    {
+      key: 'rating_quality',
+      number: 3,
+      question: hasVideos
+        ? 'The quality of the video and audio production was satisfactory.'
+        : 'The quality of the deliverables and production was satisfactory.',
+    },
+    {
+      key: 'rating_timeliness',
+      number: 4,
+      question: 'The project was completed in a timely manner.',
+    },
+    {
+      key: 'rating_final_product',
+      number: 5,
+      question: hasVideos
+        ? 'I am satisfied with the final edited video result.'
+        : 'I am satisfied with the final result.',
+    },
+    {
+      key: 'rating_recommendation',
+      number: 6,
+      question: hasVideos
+        ? 'I would recommend this video production service to colleagues or other units.'
+        : 'I would recommend this Digital Content Specialist service to colleagues or other units.',
+    },
+  ];
+}
 
 function RatingInput({
   id,
@@ -125,13 +133,18 @@ function RatingInput({
 export default function FeedbackSurveyForm({
   project,
   submissionUuid,
+  hasVideos = true,
+  hasDeliverables = false,
   onSubmitted,
 }: {
   project: Project;
   submissionUuid: string;
+  hasVideos?: boolean;
+  hasDeliverables?: boolean;
   onSubmitted?: (submittedAt: string) => void;
 }) {
   const router = useRouter();
+  const ratingQuestions = getRatingQuestions(hasVideos);
   const [ratings, setRatings] = useState<Record<RatingKey, number | null>>({
     rating_pre_production: null,
     rating_communication: null,
@@ -159,7 +172,7 @@ export default function FeedbackSurveyForm({
     e.preventDefault();
     if (isSubmitting) return;
 
-    const unanswered = RATING_QUESTIONS.filter(q => ratings[q.key] === null).map(q => q.key);
+    const unanswered = ratingQuestions.filter(q => ratings[q.key] === null).map(q => q.key);
     if (unanswered.length > 0) {
       setMissingKeys(unanswered);
       setErrorMessage(
@@ -220,15 +233,23 @@ export default function FeedbackSurveyForm({
           Final Satisfaction Survey
         </h2>
         <p className="mt-1 text-[13.5px] leading-relaxed text-slate-600">
-          All videos for <strong className="text-slate-900">{project.course_name}</strong>
-          {requesterName ? ` (${requesterName})` : ''} are approved! Please take a minute to rate
-          your experience with the CTL Digital Content Specialist team.
+          {hasVideos && !hasDeliverables
+            ? 'All videos for '
+            : !hasVideos && hasDeliverables
+              ? 'All deliverables for '
+              : hasVideos && hasDeliverables
+                ? 'All items for '
+                : 'Thank you for collaborating on '}
+          <strong className="text-slate-900">{project.course_name}</strong>
+          {requesterName ? ` (${requesterName})` : ''}
+          {hasVideos || hasDeliverables ? ' are approved! ' : '! '}
+          Please take a minute to rate your experience with the CTL Digital Content Specialist team.
         </p>
       </div>
 
       <form onSubmit={handleSubmit} noValidate className="mt-6 space-y-6">
         <div className="space-y-5">
-          {RATING_QUESTIONS.map(q => (
+          {ratingQuestions.map(q => (
             <RatingInput
               key={q.key}
               id={`question-${q.key}`}

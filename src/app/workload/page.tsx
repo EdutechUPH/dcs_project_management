@@ -32,9 +32,11 @@ type RawDeliverable = {
   id: number;
   project_id: number;
   title: string;
+  deliverable_type?: string | null;
   status: string;
   due_date: string | null;
   assignee_id: string | null;
+  revision_notes?: string | null;
 };
 
 type RawProject = {
@@ -95,7 +97,18 @@ export default async function WorkloadPage({
       `)
       .order('due_date', { ascending: true });
 
-  const [{ data: { user } }, profilesRes, initialProjectsRes, yearScope, deliverablesRes] = await Promise.all([
+  const fetchDeliverables = (includeRevision: boolean) =>
+    supabase
+      .from('project_deliverables')
+      .select(
+        includeRevision
+          ? 'id, project_id, title, deliverable_type, status, due_date, assignee_id, revision_notes'
+          : 'id, project_id, title, deliverable_type, status, due_date, assignee_id',
+      )
+      .order('position', { ascending: true })
+      .order('id', { ascending: true });
+
+  const [{ data: { user } }, profilesRes, initialProjectsRes, yearScope, initialDeliverablesRes] = await Promise.all([
     supabase.auth.getUser(),
     supabase
       .from('profiles')
@@ -103,9 +116,7 @@ export default async function WorkloadPage({
       .order('full_name'),
     fetchWorkloadProjects(true),
     getYearScope(supabase),
-    supabase
-      .from('project_deliverables')
-      .select('id, project_id, title, status, due_date, assignee_id'),
+    fetchDeliverables(true),
   ]);
 
   const projectsRes =
@@ -113,9 +124,14 @@ export default async function WorkloadPage({
       ? await fetchWorkloadProjects(false)
       : initialProjectsRes;
 
+  const deliverablesRes =
+    initialDeliverablesRes.error?.code === '42703'
+      ? await fetchDeliverables(false)
+      : initialDeliverablesRes;
+
   const deliverablesByProject = new Map<number, RawDeliverable[]>();
   if (!deliverablesRes.error && deliverablesRes.data) {
-    for (const d of deliverablesRes.data as RawDeliverable[]) {
+    for (const d of deliverablesRes.data as unknown as RawDeliverable[]) {
       const list = deliverablesByProject.get(d.project_id) ?? [];
       list.push(d);
       deliverablesByProject.set(d.project_id, list);
@@ -188,17 +204,28 @@ export default async function WorkloadPage({
     p => Boolean(p.role) && p.is_active !== false,
   );
 
-  // Build per-member workload respecting BOTH project_assignments AND per-video main_editor_id overrides (§8)
+  // Build per-member workload respecting project_assignments, per-video main_editor_id (§8),
+  // AND per-deliverable assignee_id so non-video roles see accurate deliverable load.
+  const NON_VIDEO_SPECIALTIES = new Set([
+    'Graphic Designer',
+    'Documenter / Photographer',
+    'Live Stream Operator',
+    'Presenter / Trainer',
+    'Copywriter',
+  ]);
+
   const members: WorkloadMember[] = activeProfiles.map(profile => {
     const memberProjects: WorkloadProjectItem[] = [];
     let editorRemainingVideos = 0;
     let supportRemainingVideos = 0;
-    let totalRevisionVideos = 0;
-    let totalReviewVideos = 0;
+    let remainingDeliverablesTotal = 0;
+    let totalRevisionItems = 0;
+    let totalReviewItems = 0;
     let overdueProjects = 0;
 
     for (const proj of allOngoingProjects) {
       const videos = proj.videos ?? [];
+      const deliverables = proj.project_deliverables ?? [];
       const myAssignments = (proj.project_assignments ?? []).filter(
         a => a.profile_id === profile.id,
       );
@@ -206,9 +233,8 @@ export default async function WorkloadPage({
         v => v.main_editor_id === profile.id && v.status !== 'Done',
       );
       const myEditedAllVideos = videos.filter(v => v.main_editor_id === profile.id);
-      const myActiveDeliverables = (proj.project_deliverables ?? []).filter(
-        d => d.assignee_id === profile.id && d.status !== 'Done',
-      );
+      const myAllDeliverables = deliverables.filter(d => d.assignee_id === profile.id);
+      const myActiveDeliverables = myAllDeliverables.filter(d => d.status !== 'Done');
 
       if (
         myAssignments.length === 0 &&
@@ -225,28 +251,48 @@ export default async function WorkloadPage({
         roles.push('Deliverable Owner');
       }
 
-      // When this member has per-video assignments on this project, scope the card's
-      // video list, progress bar, and revision/review counts strictly to THEIR videos
-      // (matching `projectDeadlineState(..., { forMemberId })`). Project-wide roles
-      // with no per-video `main_editor_id` rows fall back to all videos in the project.
+      // Scope videos & deliverables to this member when directly assigned per item.
       const isDirectEditor = myEditedAllVideos.length > 0;
-      const scopedVideos = isDirectEditor ? myEditedAllVideos : videos;
+      const isDirectDeliverableOwner = myAllDeliverables.length > 0;
+      const isNonVideoSpecialistOnProj =
+        !isDirectEditor &&
+        roles.length > 0 &&
+        roles.every(r => NON_VIDEO_SPECIALTIES.has(r) || r === 'Deliverable Owner');
+
+      const scopedVideos = isDirectEditor
+        ? myEditedAllVideos
+        : isNonVideoSpecialistOnProj && deliverables.length > 0
+          ? []
+          : videos;
+      const scopedDeliverables = isDirectDeliverableOwner ? myAllDeliverables : deliverables;
 
       const remainingVideos = scopedVideos.filter(v => v.status !== 'Done');
       const doneVideos = scopedVideos.length - remainingVideos.length;
       const teamOwedVideos = remainingVideos.filter(v => v.status !== 'Review');
-      const revisionCount = scopedVideos.filter(
+
+      const remainingDelivs = scopedDeliverables.filter(d => d.status !== 'Done');
+      const doneDelivs = scopedDeliverables.length - remainingDelivs.length;
+      const teamOwedDelivs = remainingDelivs.filter(d => d.status !== 'Review');
+
+      const videoRevisionCount = scopedVideos.filter(
         v => v.status === 'Video Editing' && Boolean(v.revision_notes),
       ).length;
-      const reviewCount = scopedVideos.filter(v => v.status === 'Review').length;
+      const deliverableRevisionCount = scopedDeliverables.filter(
+        d => d.status === 'In Progress' && Boolean(d.revision_notes),
+      ).length;
+      const revisionCount = videoRevisionCount + deliverableRevisionCount;
 
-      // Single shared deadline evaluation scoped to THIS member's own videos when applicable
+      const reviewCount =
+        scopedVideos.filter(v => v.status === 'Review').length +
+        scopedDeliverables.filter(d => d.status === 'Review').length;
+
+      // Single shared deadline evaluation scoped to THIS member's own items when applicable
       const dlState = projectDeadlineState(proj, { forMemberId: profile.id });
       const isOverdue = dlState.kind === 'team_overdue';
       if (isOverdue) overdueProjects++;
 
-      // Separate direct editing load (`main_editor_id` team-owed, excluding Review) from project-role load (§8 / §16).
-      // For Sound Engineers only on this project, count only videos whose audio is not yet done (`audio_done !== true`).
+      // Separate direct editing load (`main_editor_id` team-owed, excluding Review),
+      // Sound Engineer audio-pending load, and deliverable load.
       const myTeamOwedVideos = myEditedActiveVideos.filter(v => v.status !== 'Review');
       const isSoundEngineerOnlyOnProject =
         !isDirectEditor && roles.length > 0 && roles.every(r => r === 'Sound Engineer');
@@ -256,19 +302,26 @@ export default async function WorkloadPage({
       const hasNonEditorRole = roles.some(
         r => r !== MAIN_EDITOR_ROLE && r !== 'Video Editor (override)',
       );
+
       if (isDirectEditor) {
         editorRemainingVideos += myTeamOwedVideos.length;
       }
       if (isSoundEngineerOnlyOnProject) {
         supportRemainingVideos += audioPendingVideos.length;
+      } else if (isNonVideoSpecialistOnProj) {
+        // Non-video specialists (Graphic Designer, Copywriter, Documenter, etc.) own deliverables, not video counts
+        remainingDeliverablesTotal += teamOwedDelivs.length;
       } else if (hasNonEditorRole) {
         supportRemainingVideos += teamOwedVideos.length;
+        remainingDeliverablesTotal += teamOwedDelivs.length;
       } else if (!isDirectEditor && roles.includes(MAIN_EDITOR_ROLE)) {
         editorRemainingVideos += teamOwedVideos.length;
+      } else if (isDirectDeliverableOwner) {
+        remainingDeliverablesTotal += teamOwedDelivs.length;
       }
 
-      totalRevisionVideos += revisionCount;
-      totalReviewVideos += reviewCount;
+      totalRevisionItems += revisionCount;
+      totalReviewItems += reviewCount;
 
       const facultyObj = Array.isArray(proj.faculties) ? proj.faculties[0] : proj.faculties;
       const lecturerObj = Array.isArray(proj.lecturers) ? proj.lecturers[0] : proj.lecturers;
@@ -287,6 +340,9 @@ export default async function WorkloadPage({
         totalVideos: scopedVideos.length,
         doneVideos,
         remainingVideos: remainingVideos.length,
+        totalDeliverables: scopedDeliverables.length,
+        doneDeliverables: doneDelivs,
+        remainingDeliverables: remainingDelivs.length,
         myEditedRemaining: myTeamOwedVideos.length,
         myEditedTotal: myEditedAllVideos.length,
         revisionCount,
@@ -297,6 +353,14 @@ export default async function WorkloadPage({
           status: v.status,
           isMine: v.main_editor_id === profile.id,
           hasRevision: v.status === 'Video Editing' && Boolean(v.revision_notes),
+        })),
+        deliverables: scopedDeliverables.map(d => ({
+          id: d.id,
+          title: d.title,
+          deliverableType: d.deliverable_type || 'Deliverable',
+          status: d.status,
+          isMine: d.assignee_id === profile.id,
+          hasRevision: d.status === 'In Progress' && Boolean(d.revision_notes),
         })),
       });
     }
@@ -326,17 +390,50 @@ export default async function WorkloadPage({
     const totalRemainingVideos = memberProjects.reduce((s, p) => s + p.remainingVideos, 0);
     const isVideoEditor =
       profile.role === 'Digital Content Specialist' && !profile.default_project_role;
+    const isSoundEngineer = profile.default_project_role === 'Sound Engineer';
+    const isNonVideoSpecialist = Boolean(
+      profile.default_project_role && NON_VIDEO_SPECIALTIES.has(profile.default_project_role),
+    );
 
-    const primaryRemaining = isVideoEditor
-      ? editorRemainingVideos
-      : supportRemainingVideos;
-    // Sort strictly by the primary `Videos left` figure shown on the card, then active projects
-    const loadScore = primaryRemaining * 100 + activeWorkProjects.length;
+    // Role-aware primary load metric for the middle card stat
+    let primaryMetricLabel: string;
+    let primaryMetricCount: number;
+    if (isSoundEngineer) {
+      primaryMetricCount = supportRemainingVideos + remainingDeliverablesTotal;
+      primaryMetricLabel =
+        remainingDeliverablesTotal > 0 && supportRemainingVideos > 0
+          ? 'Items left'
+          : 'Audio pending';
+    } else if (isNonVideoSpecialist) {
+      primaryMetricCount = remainingDeliverablesTotal + editorRemainingVideos;
+      primaryMetricLabel =
+        editorRemainingVideos > 0 && remainingDeliverablesTotal > 0
+          ? 'Items left'
+          : 'Deliverables left';
+    } else if (isVideoEditor) {
+      primaryMetricCount = editorRemainingVideos + remainingDeliverablesTotal;
+      primaryMetricLabel =
+        remainingDeliverablesTotal > 0 && editorRemainingVideos === 0
+          ? 'Deliverables left'
+          : remainingDeliverablesTotal > 0
+            ? 'Items left'
+            : 'Videos left';
+    } else {
+      primaryMetricCount = supportRemainingVideos + remainingDeliverablesTotal;
+      primaryMetricLabel =
+        remainingDeliverablesTotal > 0 && supportRemainingVideos === 0
+          ? 'Deliverables left'
+          : remainingDeliverablesTotal > 0
+            ? 'Items left'
+            : 'Videos left';
+    }
+
+    const loadScore = primaryMetricCount * 100 + activeWorkProjects.length;
 
     const loadTier: WorkloadMember['loadTier'] =
       activeWorkProjects.length === 0
         ? 'available'
-        : editorRemainingVideos >= 15 || activeWorkProjects.length >= 6 || overdueProjects >= 2
+        : primaryMetricCount >= 15 || activeWorkProjects.length >= 6 || overdueProjects >= 2
           ? 'heavy'
           : 'active';
 
@@ -346,20 +443,23 @@ export default async function WorkloadPage({
       role: profile.role || 'Digital Content Specialist',
       defaultSpecialty: profile.default_project_role ?? null,
       isVideoEditor,
+      primaryMetricLabel,
+      primaryMetricCount,
       loadTier,
       loadScore,
       ongoingCount: memberProjects.length,
       editorRemainingVideos,
       supportRemainingVideos,
+      remainingDeliverables: remainingDeliverablesTotal,
       totalRemainingVideos,
-      revisionVideos: totalRevisionVideos,
-      reviewVideos: totalReviewVideos,
+      revisionVideos: totalRevisionItems,
+      reviewVideos: totalReviewItems,
       overdueProjects,
       projects: memberProjects,
     };
   });
 
-  // Global capacity strip totals (unique projects & videos — never double-counted across roles!)
+  // Global capacity strip totals (unique projects, videos & deliverables — never double-counted across roles!)
   const totalOngoingProjects = allOngoingProjects.length;
   const totalBehindTerm = usingDefaultScope
     ? allOngoingProjects.filter(p => outOfYearTerm(p, yearScope)?.direction === 'behind').length
@@ -368,15 +468,25 @@ export default async function WorkloadPage({
     (sum, p) => sum + (p.videos ?? []).filter(v => v.status !== 'Done').length,
     0,
   );
+  const totalActiveDeliverables = allOngoingProjects.reduce(
+    (sum, p) => sum + (p.project_deliverables ?? []).filter(d => d.status !== 'Done').length,
+    0,
+  );
   const totalRevisionsGlobal = allOngoingProjects.reduce(
     (sum, p) =>
       sum +
       (p.videos ?? []).filter(v => v.status === 'Video Editing' && Boolean(v.revision_notes))
-        .length,
+        .length +
+      (p.project_deliverables ?? []).filter(
+        d => d.status === 'In Progress' && Boolean(d.revision_notes),
+      ).length,
     0,
   );
   const totalInReviewGlobal = allOngoingProjects.reduce(
-    (sum, p) => sum + (p.videos ?? []).filter(v => v.status === 'Review').length,
+    (sum, p) =>
+      sum +
+      (p.videos ?? []).filter(v => v.status === 'Review').length +
+      (p.project_deliverables ?? []).filter(d => d.status === 'Review').length,
     0,
   );
   // Availability tracks Video Editors specifically: DCS staff without a dedicated
@@ -476,12 +586,16 @@ export default async function WorkloadPage({
             </div>
 
             <div className="px-5 py-4 sm:border-t sm:border-slate-200/80 lg:border-t-0">
-              <p className={TYPE.metaLabel}>Active Videos Left</p>
+              <p className={TYPE.metaLabel}>
+                {totalActiveDeliverables > 0 ? 'Active Items Left' : 'Active Videos Left'}
+              </p>
               <p className="mt-1 text-xl font-bold tabular-nums text-slate-900">
-                {totalActiveVideos}
+                {totalActiveVideos + totalActiveDeliverables}
               </p>
               <p className="mt-0.5 text-xs text-slate-500">
-                Unfinished videos across ongoing projects
+                {totalActiveDeliverables > 0
+                  ? `${totalActiveVideos} videos · ${totalActiveDeliverables} deliverables`
+                  : 'Unfinished videos across ongoing projects'}
               </p>
             </div>
 
@@ -492,7 +606,7 @@ export default async function WorkloadPage({
                 <span className="text-sm font-medium text-slate-500">revisions</span>
               </p>
               <p className="mt-0.5 text-xs text-slate-500">
-                {totalInReviewGlobal} waiting on lecturer approval
+                {totalInReviewGlobal} waiting on client approval
               </p>
             </div>
           </div>

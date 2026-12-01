@@ -2,14 +2,18 @@
 
 import { useState, useMemo, useTransition, useActionState } from 'react';
 import {
+  Camera,
   Check,
   ExternalLink,
   FileText,
   FolderOpen,
   Link2,
+  Mic,
   Palette,
   Pencil,
   PlusCircle,
+  Presentation,
+  Share2,
   StickyNote,
   Trash2,
 } from 'lucide-react';
@@ -26,6 +30,9 @@ import ConfirmationModal from '@/components/ConfirmationModal';
 import { formatDate } from '@/lib/dates';
 import {
   CATEGORY_CONFIGS,
+  EVENT_COVERAGE_OPTIONS,
+  PODCAST_FORMAT_OPTIONS,
+  SOCIAL_PLATFORM_OPTIONS,
   WORK_SERVICE_VALUES,
   getCategoryConfig,
   normalizeCategory,
@@ -106,6 +113,12 @@ export default function EditProjectDetails({
   );
   const [workScope, setWorkScope] = useState<string[]>(initialScope);
   const [selectedDesignTypes, setSelectedDesignTypes] = useState<string[]>(initialDesignTypes);
+  const [selectedCoverageTypes, setSelectedCoverageTypes] = useState<string[]>(
+    project.category_specs?.coverage_types ?? [],
+  );
+  const [selectedPlatforms, setSelectedPlatforms] = useState<string[]>(
+    project.category_specs?.platforms ?? [],
+  );
   const [requesterValue, setRequesterValue] = useState(project.requester_name || '');
   const [useCustomUnit, setUseCustomUnit] = useState(
     Boolean(project.requester_name && !masterLists.universityUnits.includes(project.requester_name)),
@@ -247,6 +260,26 @@ export default function EditProjectDetails({
     );
     setIsDirty(true);
   };
+
+  const toggleCoverageType = (name: string) => {
+    setSelectedCoverageTypes(prev =>
+      prev.includes(name) ? prev.filter(t => t !== name) : [...prev, name],
+    );
+    setIsDirty(true);
+  };
+
+  const togglePlatform = (name: string) => {
+    setSelectedPlatforms(prev =>
+      prev.includes(name) ? prev.filter(t => t !== name) : [...prev, name],
+    );
+    setIsDirty(true);
+  };
+
+  const isCategoryBriefActive =
+    category === 'Workshop' ||
+    category === 'Event Documentation' ||
+    category === 'Podcast' ||
+    category === 'Social Media';
 
   const isGraphicDesignActive =
     category === 'Graphic Design' || workScope.includes('Graphic Design');
@@ -817,6 +850,286 @@ export default function EditProjectDetails({
                   </div>
                 </div>
               )}
+
+              {/* Category-Specific Brief (Workshop / Event Documentation / Podcast / Social Media) */}
+              {isCategoryBriefActive && (
+                <div
+                  className={cn(
+                    'space-y-4 rounded-xl border p-4 md:col-span-2',
+                    category === 'Workshop'
+                      ? 'border-sky-200/80 bg-sky-50/40'
+                      : category === 'Podcast'
+                        ? 'border-purple-200/80 bg-purple-50/40'
+                        : category === 'Social Media'
+                          ? 'border-cyan-200/80 bg-cyan-50/40'
+                          : 'border-slate-200 bg-slate-50/70',
+                  )}
+                >
+                  <input type="hidden" name="category_specs_present" value="1" />
+                  <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wide text-slate-800">
+                    {category === 'Workshop' && <Presentation className="h-4 w-4 text-sky-600" />}
+                    {category === 'Event Documentation' && (
+                      <Camera className="h-4 w-4 text-slate-600" />
+                    )}
+                    {category === 'Podcast' && <Mic className="h-4 w-4 text-purple-600" />}
+                    {category === 'Social Media' && <Share2 className="h-4 w-4 text-cyan-600" />}
+                    <span>{category} Brief</span>
+                  </div>
+
+                  {category === 'Workshop' && (
+                    <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                      <div>
+                        <FieldLabel htmlFor="cat_venue_or_link">Venue / Online Link</FieldLabel>
+                        <input
+                          type="text"
+                          name="cat_venue_or_link"
+                          id="cat_venue_or_link"
+                          defaultValue={project.category_specs?.venue_or_link ?? ''}
+                          onChange={handleValuesChange}
+                          placeholder="e.g. Room B302 or Zoom / Teams link"
+                          className={cn(FIELD_INPUT_CLASS, 'mt-1.5 bg-white')}
+                        />
+                      </div>
+                      <div>
+                        <FieldLabel htmlFor="cat_event_time">Session Time</FieldLabel>
+                        <input
+                          type="text"
+                          name="cat_event_time"
+                          id="cat_event_time"
+                          defaultValue={project.category_specs?.event_time ?? ''}
+                          onChange={handleValuesChange}
+                          placeholder="e.g. 09:00 – 12:00 WIB"
+                          className={cn(FIELD_INPUT_CLASS, 'mt-1.5 bg-white')}
+                        />
+                      </div>
+                      <div>
+                        <FieldLabel htmlFor="cat_speaker_or_host">Speaker / Trainer</FieldLabel>
+                        <input
+                          type="text"
+                          name="cat_speaker_or_host"
+                          id="cat_speaker_or_host"
+                          defaultValue={project.category_specs?.speaker_or_host ?? ''}
+                          onChange={handleValuesChange}
+                          placeholder="e.g. Dr. Jane Doe / CTL Team"
+                          className={cn(FIELD_INPUT_CLASS, 'mt-1.5 bg-white')}
+                        />
+                      </div>
+                      <div>
+                        <FieldLabel htmlFor="cat_expected_participants">
+                          Target Audience / Est. Participants
+                        </FieldLabel>
+                        <input
+                          type="text"
+                          name="cat_expected_participants"
+                          id="cat_expected_participants"
+                          defaultValue={project.category_specs?.expected_participants ?? ''}
+                          onChange={handleValuesChange}
+                          placeholder="e.g. Faculty of Nursing lecturers (~40 pax)"
+                          className={cn(FIELD_INPUT_CLASS, 'mt-1.5 bg-white')}
+                        />
+                      </div>
+                      <div className="sm:col-span-2">
+                        <FieldLabel htmlFor="cat_materials_url">Materials / Slides URL</FieldLabel>
+                        <input
+                          type="url"
+                          name="cat_materials_url"
+                          id="cat_materials_url"
+                          defaultValue={project.category_specs?.materials_url ?? ''}
+                          onChange={handleValuesChange}
+                          placeholder="https://…"
+                          className={cn(FIELD_INPUT_CLASS, 'mt-1.5 bg-white')}
+                        />
+                      </div>
+                    </div>
+                  )}
+
+                  {category === 'Event Documentation' && (
+                    <div className="space-y-4">
+                      <div>
+                        <FieldLabel>Coverage Type</FieldLabel>
+                        <div className="mt-2 flex flex-wrap gap-2">
+                          {selectedCoverageTypes.map(t => (
+                            <input key={t} type="hidden" name="cat_coverage_types" value={t} />
+                          ))}
+                          {EVENT_COVERAGE_OPTIONS.map(opt => {
+                            const active = selectedCoverageTypes.includes(opt);
+                            return (
+                              <button
+                                key={opt}
+                                type="button"
+                                onClick={() => toggleCoverageType(opt)}
+                                className={cn(
+                                  'inline-flex cursor-pointer items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-medium transition-colors',
+                                  active
+                                    ? 'border-[var(--brand)] bg-[var(--brand-soft)] text-[color:var(--brand-ink)]'
+                                    : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50',
+                                )}
+                              >
+                                {active && <Check className="h-3.5 w-3.5" />}
+                                {opt}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                      <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+                        <div>
+                          <FieldLabel htmlFor="cat_venue_or_link">Venue / Location</FieldLabel>
+                          <input
+                            type="text"
+                            name="cat_venue_or_link"
+                            id="cat_venue_or_link"
+                            defaultValue={project.category_specs?.venue_or_link ?? ''}
+                            onChange={handleValuesChange}
+                            placeholder="e.g. Grand Chapel / MYC"
+                            className={cn(FIELD_INPUT_CLASS, 'mt-1.5 bg-white')}
+                          />
+                        </div>
+                        <div>
+                          <FieldLabel htmlFor="cat_event_time">Event Time</FieldLabel>
+                          <input
+                            type="text"
+                            name="cat_event_time"
+                            id="cat_event_time"
+                            defaultValue={project.category_specs?.event_time ?? ''}
+                            onChange={handleValuesChange}
+                            placeholder="e.g. 08:00 – 15:00 WIB"
+                            className={cn(FIELD_INPUT_CLASS, 'mt-1.5 bg-white')}
+                          />
+                        </div>
+                        <div>
+                          <FieldLabel htmlFor="cat_onsite_pic">On-Site PIC / Contact</FieldLabel>
+                          <input
+                            type="text"
+                            name="cat_onsite_pic"
+                            id="cat_onsite_pic"
+                            defaultValue={project.category_specs?.onsite_pic ?? ''}
+                            onChange={handleValuesChange}
+                            placeholder="Name & WhatsApp"
+                            className={cn(FIELD_INPUT_CLASS, 'mt-1.5 bg-white')}
+                          />
+                        </div>
+                      </div>
+                    </div>
+                  )}
+
+                  {category === 'Podcast' && (
+                    <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                      <div>
+                        <FieldLabel htmlFor="cat_episode_label">Episode / Series</FieldLabel>
+                        <input
+                          type="text"
+                          name="cat_episode_label"
+                          id="cat_episode_label"
+                          defaultValue={project.category_specs?.episode_label ?? ''}
+                          onChange={handleValuesChange}
+                          placeholder="e.g. Season 2 · Episode 4"
+                          className={cn(FIELD_INPUT_CLASS, 'mt-1.5 bg-white')}
+                        />
+                      </div>
+                      <div>
+                        <FieldLabel htmlFor="cat_podcast_format">Format</FieldLabel>
+                        <select
+                          name="cat_podcast_format"
+                          id="cat_podcast_format"
+                          defaultValue={project.category_specs?.podcast_format ?? ''}
+                          onChange={handleValuesChange}
+                          className={cn(FIELD_INPUT_CLASS, 'mt-1.5 bg-white')}
+                        >
+                          <option value="">Select format…</option>
+                          {PODCAST_FORMAT_OPTIONS.map(f => (
+                            <option key={f} value={f}>
+                              {f}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                      <div>
+                        <FieldLabel htmlFor="cat_speaker_or_host">Host</FieldLabel>
+                        <input
+                          type="text"
+                          name="cat_speaker_or_host"
+                          id="cat_speaker_or_host"
+                          defaultValue={project.category_specs?.speaker_or_host ?? ''}
+                          onChange={handleValuesChange}
+                          placeholder="Podcast host name"
+                          className={cn(FIELD_INPUT_CLASS, 'mt-1.5 bg-white')}
+                        />
+                      </div>
+                      <div>
+                        <FieldLabel htmlFor="cat_guests">Guest(s)</FieldLabel>
+                        <input
+                          type="text"
+                          name="cat_guests"
+                          id="cat_guests"
+                          defaultValue={project.category_specs?.guests ?? ''}
+                          onChange={handleValuesChange}
+                          placeholder="Guest speaker(s)"
+                          className={cn(FIELD_INPUT_CLASS, 'mt-1.5 bg-white')}
+                        />
+                      </div>
+                      <div className="sm:col-span-2">
+                        <FieldLabel htmlFor="cat_venue_or_link">Studio / Recording Setup</FieldLabel>
+                        <input
+                          type="text"
+                          name="cat_venue_or_link"
+                          id="cat_venue_or_link"
+                          defaultValue={project.category_specs?.venue_or_link ?? ''}
+                          onChange={handleValuesChange}
+                          placeholder="e.g. CTL Podcast Studio / Remote Riverside"
+                          className={cn(FIELD_INPUT_CLASS, 'mt-1.5 bg-white')}
+                        />
+                      </div>
+                    </div>
+                  )}
+
+                  {category === 'Social Media' && (
+                    <div className="space-y-4">
+                      <div>
+                        <FieldLabel>Target Platforms</FieldLabel>
+                        <div className="mt-2 flex flex-wrap gap-2">
+                          {selectedPlatforms.map(p => (
+                            <input key={p} type="hidden" name="cat_platforms" value={p} />
+                          ))}
+                          {SOCIAL_PLATFORM_OPTIONS.map(opt => {
+                            const active = selectedPlatforms.includes(opt);
+                            return (
+                              <button
+                                key={opt}
+                                type="button"
+                                onClick={() => togglePlatform(opt)}
+                                className={cn(
+                                  'inline-flex cursor-pointer items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-medium transition-colors',
+                                  active
+                                    ? 'border-cyan-600 bg-cyan-100/80 text-cyan-950'
+                                    : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50',
+                                )}
+                              >
+                                {active && <Check className="h-3.5 w-3.5" />}
+                                {opt}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                      <div>
+                        <FieldLabel htmlFor="cat_campaign_brief">
+                          Caption / Campaign Brief
+                        </FieldLabel>
+                        <textarea
+                          name="cat_campaign_brief"
+                          id="cat_campaign_brief"
+                          rows={2}
+                          defaultValue={project.category_specs?.campaign_brief ?? ''}
+                          onChange={handleValuesChange}
+                          placeholder="Key message, call-to-action, hashtags, or posting notes…"
+                          className={cn(FIELD_INPUT_CLASS, 'mt-1.5 resize-y bg-white')}
+                        />
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
             </div>
 
             <div className="mt-6 flex items-center justify-end gap-3 border-t border-slate-200/80 pt-5">
@@ -1055,6 +1368,138 @@ export default function EditProjectDetails({
           )}
         </div>
       )}
+
+      {/* Read-only Category Brief Card (Workshop / Event Documentation / Podcast / Social Media) */}
+      {isCategoryBriefActive &&
+        (() => {
+          const cs = project.category_specs;
+          const hasAnySpec = Boolean(
+            cs &&
+              (cs.venue_or_link ||
+                cs.event_time ||
+                cs.target_audience ||
+                cs.expected_participants ||
+                cs.speaker_or_host ||
+                cs.materials_url ||
+                cs.onsite_pic ||
+                cs.episode_label ||
+                cs.guests ||
+                cs.podcast_format ||
+                cs.campaign_brief ||
+                (cs.coverage_types && cs.coverage_types.length > 0) ||
+                (cs.platforms && cs.platforms.length > 0)),
+          );
+          if (!hasAnySpec) {
+            return (
+              <div className="mt-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-dashed border-slate-200 bg-slate-50/70 px-4 py-2.5 text-xs text-slate-600">
+                <span>No {category.toLowerCase()} brief details filled in yet.</span>
+                <button
+                  type="button"
+                  onClick={() => setIsEditing(true)}
+                  className="cursor-pointer font-semibold text-[color:var(--brand)] hover:underline"
+                >
+                  Add {categoryCfg.shortLabel.toLowerCase()} brief
+                </button>
+              </div>
+            );
+          }
+          const cardTone =
+            category === 'Workshop'
+              ? 'border-sky-200/80 bg-sky-50/35'
+              : category === 'Podcast'
+                ? 'border-purple-200/80 bg-purple-50/35'
+                : category === 'Social Media'
+                  ? 'border-cyan-200/80 bg-cyan-50/35'
+                  : 'border-slate-200 bg-slate-50/70';
+
+          return (
+            <div className={cn('mt-4 rounded-xl border p-4', cardTone)}>
+              <div className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-slate-800">
+                {category === 'Workshop' && <Presentation className="h-3.5 w-3.5 text-sky-600" />}
+                {category === 'Event Documentation' && (
+                  <Camera className="h-3.5 w-3.5 text-slate-600" />
+                )}
+                {category === 'Podcast' && <Mic className="h-3.5 w-3.5 text-purple-600" />}
+                {category === 'Social Media' && <Share2 className="h-3.5 w-3.5 text-cyan-600" />}
+                <span>{category} Brief</span>
+              </div>
+
+              {cs?.coverage_types && cs.coverage_types.length > 0 && (
+                <div className="mt-2.5 flex flex-wrap gap-1.5">
+                  {cs.coverage_types.map(t => (
+                    <span
+                      key={t}
+                      className="rounded-md border border-slate-200 bg-white px-2.5 py-0.5 text-xs font-semibold text-slate-700"
+                    >
+                      {t}
+                    </span>
+                  ))}
+                </div>
+              )}
+
+              {cs?.platforms && cs.platforms.length > 0 && (
+                <div className="mt-2.5 flex flex-wrap gap-1.5">
+                  {cs.platforms.map(p => (
+                    <span
+                      key={p}
+                      className="rounded-md border border-cyan-200 bg-white px-2.5 py-0.5 text-xs font-semibold text-cyan-800"
+                    >
+                      {p}
+                    </span>
+                  ))}
+                </div>
+              )}
+
+              <dl className="mt-3 grid grid-cols-1 gap-x-6 gap-y-2.5 sm:grid-cols-2">
+                {cs?.episode_label && <CompactDetail label="Episode / Series" value={cs.episode_label} />}
+                {cs?.podcast_format && <CompactDetail label="Format" value={cs.podcast_format} />}
+                {cs?.speaker_or_host && (
+                  <CompactDetail
+                    label={category === 'Podcast' ? 'Host' : 'Speaker / Trainer'}
+                    value={cs.speaker_or_host}
+                  />
+                )}
+                {cs?.guests && <CompactDetail label="Guest(s)" value={cs.guests} />}
+                {cs?.venue_or_link && (
+                  <CompactDetail
+                    label={category === 'Podcast' ? 'Studio / Setup' : 'Venue / Link'}
+                    value={cs.venue_or_link}
+                  />
+                )}
+                {cs?.event_time && <CompactDetail label="Time" value={cs.event_time} />}
+                {cs?.expected_participants && (
+                  <CompactDetail
+                    label="Audience / Participants"
+                    value={cs.expected_participants}
+                  />
+                )}
+                {cs?.onsite_pic && <CompactDetail label="On-Site PIC" value={cs.onsite_pic} />}
+              </dl>
+
+              {cs?.materials_url && (
+                <div className="mt-3 flex items-center gap-2 text-sm">
+                  <Link2 className="h-4 w-4 shrink-0 text-slate-400" />
+                  <span className="shrink-0 font-medium text-slate-500">Materials:</span>
+                  <a
+                    href={cs.materials_url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex min-w-0 items-center gap-1 font-medium text-[color:var(--brand)] hover:underline"
+                  >
+                    <span className="truncate">{cs.materials_url}</span>
+                    <ExternalLink className="h-3.5 w-3.5 shrink-0" />
+                  </a>
+                </div>
+              )}
+
+              {cs?.campaign_brief && (
+                <p className="mt-3 whitespace-pre-wrap rounded-lg border border-cyan-200/70 bg-white/80 px-3 py-2 text-sm leading-relaxed text-slate-700">
+                  {cs.campaign_brief}
+                </p>
+              )}
+            </div>
+          );
+        })()}
 
       {(project.project_folder_url || project.notes) && (
         <div className="mt-4 space-y-2.5 border-t border-slate-200/80 pt-4">

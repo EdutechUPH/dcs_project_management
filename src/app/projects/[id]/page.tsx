@@ -6,16 +6,24 @@ import Link from 'next/link';
 import {
   ArrowLeft,
   Calendar,
+  Camera,
   CheckCircle2,
   Clapperboard,
   Clock,
   ExternalLink,
   Film,
+  Layers,
   MessageSquare,
+  Mic,
+  Palette,
+  Presentation,
+  Share2,
+  Sparkles,
   Star,
 } from 'lucide-react';
 import EditProjectDetails from './EditProjectDetails';
 import VideoList from './VideoList';
+import VideoSectionShell from './VideoSectionShell';
 import DeliverableList from './DeliverableList';
 import AssignedTeam from './AssignedTeam';
 import FeedbackManager from './FeedbackManager';
@@ -27,7 +35,9 @@ import {
   getCategoryConfig,
   normalizeCategory,
   normalizeWorkScope,
+  shouldShowVideosFor,
   sortDesignTypes,
+  type ProjectCategory,
 } from '@/lib/project-categories';
 import { deadlineLabel, deadlineTone, formatDate, formatDateShort, projectDeadlineState } from '@/lib/dates';
 import { isProjectCompleted, type MetricProject } from '@/lib/reports/metrics';
@@ -88,12 +98,16 @@ export default async function ProjectDetailPage({
     )
     .order('name');
 
-  // Only active projects contribute to active-video counts in the assignment dropdown,
-  // avoiding a full historical scan of completed/parked projects and a duplicate profiles query.
+  // Only active projects contribute to active item counts in the assignment dropdown.
   const activeWorkloadPromise = supabase
     .from('projects')
-    .select('status, project_assignments(profile_id), videos(status)')
+    .select('id, status, project_assignments(profile_id), videos(status)')
     .or('status.is.null,status.not.in.(Done,Pending,Cancelled)');
+
+  const activeDeliverablesWorkloadPromise = supabase
+    .from('project_deliverables')
+    .select('project_id, assignee_id, status')
+    .neq('status', 'Done');
 
   const dueDateChangesPromise = supabase
     .from('due_date_changes')
@@ -118,6 +132,7 @@ export default async function ProjectDetailPage({
     universityUnitsRes,
     lecturersRes,
     { data: activeProjectsData },
+    activeDeliverablesRes,
     dueDateChangesRes,
     deliverablesRes,
   ] = await Promise.all([
@@ -131,6 +146,7 @@ export default async function ProjectDetailPage({
     universityUnitsPromise,
     lecturersPromise,
     activeWorkloadPromise,
+    activeDeliverablesWorkloadPromise,
     dueDateChangesPromise,
     deliverablesPromise,
   ]);
@@ -228,13 +244,16 @@ export default async function ProjectDetailPage({
 
   const userProfile = user ? profiles?.find(p => p.id === user.id) ?? null : null;
 
+  const activeProjectIdSet = new Set<number>();
   const activeVideosByProfile = new Map<string, number>();
   for (const proj of (activeProjectsData ?? []) as {
+    id: number;
     status: string | null;
     project_assignments: { profile_id: string }[] | null;
     videos: { status: string }[] | null;
   }[]) {
     if (['Done', 'Pending', 'Cancelled'].includes(proj.status || 'Active')) continue;
+    activeProjectIdSet.add(proj.id);
     const activeVideos = (proj.videos ?? []).filter(v => v.status !== 'Done').length;
     if (activeVideos === 0) continue;
     for (const assignment of proj.project_assignments ?? []) {
@@ -245,10 +264,41 @@ export default async function ProjectDetailPage({
     }
   }
 
-  const workloadData = (profiles ?? []).map(p => ({
-    member_name: p.full_name,
-    active_videos: activeVideosByProfile.get(p.id) ?? 0,
-  }));
+  const activeDeliverablesByProfile = new Map<string, number>();
+  if (!activeDeliverablesRes.error && activeDeliverablesRes.data) {
+    for (const d of activeDeliverablesRes.data as {
+      project_id: number;
+      assignee_id: string | null;
+      status: string;
+    }[]) {
+      if (!d.assignee_id || !activeProjectIdSet.has(d.project_id)) continue;
+      activeDeliverablesByProfile.set(
+        d.assignee_id,
+        (activeDeliverablesByProfile.get(d.assignee_id) ?? 0) + 1,
+      );
+    }
+  }
+
+  const workloadData = (profiles ?? []).map(p => {
+    const activeVideos = activeVideosByProfile.get(p.id) ?? 0;
+    const activeDelivs = activeDeliverablesByProfile.get(p.id) ?? 0;
+    const isNonVideoSpecialist = Boolean(
+      p.default_project_role && p.default_project_role !== 'Sound Engineer',
+    );
+    const load_label =
+      isNonVideoSpecialist && activeVideos === 0
+        ? `${activeDelivs} active ${activeDelivs === 1 ? 'deliverable' : 'deliverables'}`
+        : activeDelivs > 0 && activeVideos > 0
+          ? `${activeVideos} videos · ${activeDelivs} deliverables`
+          : activeDelivs > 0
+            ? `${activeDelivs} active ${activeDelivs === 1 ? 'deliverable' : 'deliverables'}`
+            : `${activeVideos} active videos`;
+    return {
+      member_name: p.full_name,
+      active_videos: activeVideos,
+      load_label,
+    };
+  });
 
   if (error || !project) {
     console.error('Error fetching project details:', error);
@@ -276,12 +326,19 @@ export default async function ProjectDetailPage({
   const totalDeliverables = deliverables.length;
   const doneDeliverables = deliverables.filter(d => d.status === 'Done').length;
   const inReviewVideos = videos.filter(v => v.status === 'Review').length;
+  const inReviewDeliverables = deliverables.filter(d => d.status === 'Review').length;
+  const inReviewTotal = inReviewVideos + inReviewDeliverables;
   const revisionVideos = videos.filter(
     v => v.status === 'Video Editing' && Boolean(v.revision_notes),
   ).length;
+  const revisionDeliverables = deliverables.filter(
+    d => d.status === 'In Progress' && Boolean(d.revision_notes),
+  ).length;
+  const revisionTotal = revisionVideos + revisionDeliverables;
   const totalTrackedItems = totalVideos + totalDeliverables;
   const doneTrackedItems = doneVideos + doneDeliverables;
   const progressPct = totalTrackedItems > 0 ? Math.round((doneTrackedItems / totalTrackedItems) * 100) : 0;
+  const deliverablesOnly = totalVideos === 0 && totalDeliverables > 0;
 
   const completed = isProjectCompleted(project as unknown as MetricProject);
   const deadlineState = projectDeadlineState(
@@ -298,6 +355,22 @@ export default async function ProjectDetailPage({
   const category = normalizeCategory(project.project_category);
   const categoryCfg = getCategoryConfig(category);
   const workScope = normalizeWorkScope(project.work_scope, project.project_type);
+  const showVideosByDefault = shouldShowVideosFor(category, workScope) || videos.length > 0;
+  const isCourseVideo = category === 'Course Video';
+  const feedbackSectionTitle = isCourseVideo ? 'Lecturer Feedback' : 'Client / Unit Feedback';
+
+  const CategoryIcon = (
+    {
+      'Course Video': Clapperboard,
+      'Video Chapel': Clapperboard,
+      Podcast: Mic,
+      Workshop: Presentation,
+      'Event Documentation': Camera,
+      'Graphic Design': Palette,
+      'Social Media': Share2,
+      'Other DCS Projects': Sparkles,
+    } as Record<ProjectCategory, typeof Clapperboard>
+  )[category] ?? Clapperboard;
 
   const NON_VIDEO_SERVICES = new Set([
     'Graphic Design',
@@ -367,7 +440,7 @@ export default async function ProjectDetailPage({
                     categoryCfg.badgeClass,
                   )}
                 >
-                  <Clapperboard className="h-3 w-3" />
+                  <CategoryIcon className="h-3 w-3" />
                   {categoryCfg.label}
                 </span>
                 {project.terms?.name && (
@@ -418,7 +491,11 @@ export default async function ProjectDetailPage({
             <div className="px-6 py-3.5">
               <div className="flex items-center justify-between text-xs font-semibold uppercase tracking-wide text-slate-500">
                 <span className="flex items-center gap-1.5">
-                  <Film className="h-3.5 w-3.5 text-slate-400" />
+                  {deliverablesOnly ? (
+                    <Layers className="h-3.5 w-3.5 text-violet-500" />
+                  ) : (
+                    <Film className="h-3.5 w-3.5 text-slate-400" />
+                  )}
                   Progress
                 </span>
                 {totalTrackedItems > 0 && (
@@ -438,7 +515,11 @@ export default async function ProjectDetailPage({
                     <div
                       className={cn(
                         'h-full rounded-full transition-all',
-                        doneTrackedItems === totalTrackedItems ? 'bg-emerald-500' : 'bg-[var(--brand)]',
+                        doneTrackedItems === totalTrackedItems
+                          ? 'bg-emerald-500'
+                          : deliverablesOnly
+                            ? 'bg-violet-500'
+                            : 'bg-[var(--brand)]',
                       )}
                       style={{ width: `${progressPct}%` }}
                     />
@@ -457,7 +538,7 @@ export default async function ProjectDetailPage({
               )}
             </div>
 
-            {/* 2. Deadline (Next Team Due vs Project Target + Reschedule Count) */}
+            {/* 2. Deadline (Next Team Due vs Project Target + Event Date + Reschedule Count) */}
             <div className="px-6 py-3.5 sm:border-l sm:border-slate-200/80 lg:border-l-0">
               <div className="flex items-center justify-between gap-2 text-xs font-semibold uppercase tracking-wide text-slate-500">
                 <span className="flex items-center gap-1.5">
@@ -477,7 +558,7 @@ export default async function ProjectDetailPage({
                 {deadlineState.kind === 'all_items_done'
                   ? 'All items approved'
                   : deadlineState.kind === 'waiting_lecturer'
-                    ? `Waiting on lecturer (${deadlineState.reviewCount})`
+                    ? `Waiting on ${isCourseVideo ? 'lecturer' : 'client'} (${deadlineState.reviewCount})`
                     : formatDate(deadlineState.effectiveDueDate ?? project.due_date)}
               </p>
               <p
@@ -512,55 +593,56 @@ export default async function ProjectDetailPage({
                     {' · '}Project: {formatDateShort(project.due_date)}
                   </span>
                 )}
-                {project.taping_date && (
-                  <span className="font-normal text-slate-500">
-                    {' · '}
-                    {categoryCfg.eventDateLabel}: {formatDate(project.taping_date)}
-                  </span>
-                )}
               </p>
+              {project.taping_date && (
+                <p className="mt-1 inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2 py-0.5 text-[11px] font-medium text-slate-700">
+                  {categoryCfg.eventDateLabel}: {formatDateShort(project.taping_date)}
+                </p>
+              )}
             </div>
 
-            {/* 3. Review & Revisions */}
+            {/* 3. Review & Revisions (covers BOTH videos and deliverables) */}
             <div className="px-6 py-3.5 sm:border-t sm:border-slate-200/80 lg:border-t-0">
               <div className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-slate-500">
                 <Clock className="h-3.5 w-3.5 text-slate-400" />
                 Review Queue
               </div>
               <p className="mt-1 text-sm font-semibold text-slate-900">
-                {revisionVideos > 0
-                  ? `${revisionVideos} awaiting revision`
-                  : inReviewVideos > 0
-                    ? `${inReviewVideos} in lecturer review`
+                {revisionTotal > 0
+                  ? `${revisionTotal} awaiting revision`
+                  : inReviewTotal > 0
+                    ? `${inReviewTotal} in ${isCourseVideo ? 'lecturer' : 'client'} review`
                     : 'No pending reviews'}
               </p>
               <p
                 className={cn(
                   'mt-0.5 text-xs font-medium',
-                  revisionVideos > 0
+                  revisionTotal > 0
                     ? 'text-amber-700'
-                    : inReviewVideos > 0
+                    : inReviewTotal > 0
                       ? 'text-[color:var(--brand-ink)]'
                       : 'text-slate-500',
                 )}
               >
-                {revisionVideos > 0
+                {revisionTotal > 0
                   ? 'Revisions requested'
-                  : inReviewVideos > 0
+                  : inReviewTotal > 0
                     ? 'Waiting on review / approval'
-                    : totalVideos > 0 && doneVideos === totalVideos
-                      ? 'All videos approved'
-                      : totalVideos === 0
-                        ? 'No video review queue'
+                    : totalTrackedItems > 0 && doneTrackedItems === totalTrackedItems
+                      ? deliverablesOnly
+                        ? 'All deliverables approved'
+                        : 'All items approved'
+                      : totalTrackedItems === 0
+                        ? 'No items in review yet'
                         : 'In team production'}
               </p>
             </div>
 
-            {/* 4. Lecturer Feedback */}
+            {/* 4. Lecturer / Client Feedback */}
             <div className="px-6 py-3.5 sm:border-l sm:border-t sm:border-slate-200/80 lg:border-l-0 lg:border-t-0">
               <div className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-slate-500">
                 <MessageSquare className="h-3.5 w-3.5 text-slate-400" />
-                Lecturer Feedback
+                {feedbackSectionTitle}
               </div>
               {feedbackSubmission?.submitted_at ? (
                 <>
@@ -581,17 +663,17 @@ export default async function ProjectDetailPage({
               ) : feedbackSubmission?.submission_uuid ? (
                 <>
                   <p className="mt-1 text-sm font-semibold text-slate-900">Link Active</p>
-                  <p className="mt-0.5 text-xs text-slate-500">Awaiting lecturer submission</p>
+                  <p className="mt-0.5 text-xs text-slate-500">
+                    Awaiting {isCourseVideo ? 'lecturer' : 'client'} submission
+                  </p>
                 </>
               ) : (
                 <>
                   <p className="mt-1 text-sm font-semibold text-slate-500">
-                    {categoryCfg.showLecturerFeedbackByDefault ? 'Not Requested' : 'Optional'}
+                    {categoryCfg.showLecturerFeedbackByDefault ? 'Not Requested' : 'Ready when needed'}
                   </p>
                   <p className="mt-0.5 text-xs text-slate-400">
-                    {categoryCfg.showLecturerFeedbackByDefault
-                      ? 'Generate link when ready'
-                      : `Optional for ${categoryCfg.shortLabel}`}
+                    Generate review link when ready
                   </p>
                 </>
               )}
@@ -610,25 +692,34 @@ export default async function ProjectDetailPage({
             {showDeliverablesSection && (
               <DeliverableList
                 projectId={project.id}
+                projectCategory={category}
                 projectDueDate={project.due_date}
                 deliverables={deliverables}
                 profiles={profiles || []}
+                adminDesignTypes={designTypes}
+                projectDesignTypes={(project as ProjectType).design_types ?? null}
                 defaultAssigneeId={defaultDeliverableAssigneeId}
+                currentUserId={user?.id ?? null}
                 tableAvailable={deliverablesTableAvailable}
               />
             )}
-            <VideoList
-              videos={videos}
-              projectId={project.id}
-              projectDueDate={project.due_date}
-              projectCategory={category}
-              workScope={workScope}
-              profiles={profiles || []}
-              assignments={project.project_assignments || []}
-              currentUserId={user?.id ?? null}
-              currentUserRole={userProfile?.role ?? null}
-              initialFilterMine={initialFilterMine}
-            />
+            <VideoSectionShell
+              defaultOpen={showVideosByDefault}
+              categoryLabel={categoryCfg.label}
+            >
+              <VideoList
+                videos={videos}
+                projectId={project.id}
+                projectDueDate={project.due_date}
+                projectCategory={category}
+                workScope={workScope}
+                profiles={profiles || []}
+                assignments={project.project_assignments || []}
+                currentUserId={user?.id ?? null}
+                currentUserRole={userProfile?.role ?? null}
+                initialFilterMine={initialFilterMine}
+              />
+            </VideoSectionShell>
           </div>
 
           <aside className="space-y-6 lg:col-span-4">
@@ -643,8 +734,10 @@ export default async function ProjectDetailPage({
             />
             <FeedbackManager
               projectId={project.id}
+              projectCategory={category}
               feedbackSubmission={feedbackSubmission}
               videos={videos}
+              deliverables={deliverables}
             />
           </aside>
         </div>

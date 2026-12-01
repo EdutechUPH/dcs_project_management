@@ -281,3 +281,179 @@ export async function getExternalVideoFeedbackHistory(uuid: string, videoId: num
   }
   return withVisibility.data ?? [];
 }
+
+/**
+ * External client/unit approval for a non-video deliverable on `/feedback/[slug]`.
+ */
+export async function externalApproveDeliverable(
+  uuid: string,
+  deliverableId: number,
+  reviewerName?: string | null,
+) {
+  const supabase = createServiceClient();
+
+  const { data: submission } = await supabase
+    .from('feedback_submission')
+    .select('project_id, slug')
+    .eq('submission_uuid', uuid)
+    .single();
+  if (!submission?.project_id) return false;
+
+  const authorName = await resolveExternalReviewer(supabase, submission.project_id, reviewerName);
+
+  // Best-effort audit log (table is optional until db_schema_non_video_parity.sql is applied)
+  await supabase.from('deliverable_feedback_log').insert({
+    deliverable_id: deliverableId,
+    feedback_text: `Deliverable approved by ${authorName}.`,
+    status_context: 'Approved',
+    author_type: 'lecturer',
+    author_name: authorName,
+    visibility: 'external',
+  });
+
+  const updateAttempt = await supabase
+    .from('project_deliverables')
+    .update({
+      status: 'Done',
+      revision_notes: null,
+      revision_source: null,
+      revision_author_name: null,
+    })
+    .eq('id', deliverableId)
+    .eq('project_id', submission.project_id);
+
+  const error =
+    updateAttempt.error?.code === '42703' || updateAttempt.error?.code === 'PGRST204'
+      ? (
+          await supabase
+            .from('project_deliverables')
+            .update({ status: 'Done' })
+            .eq('id', deliverableId)
+            .eq('project_id', submission.project_id)
+        ).error
+      : updateAttempt.error;
+
+  if (error) {
+    console.error('Error approving deliverable:', error);
+    return false;
+  }
+
+  revalidatePath(`/feedback/${uuid}`);
+  if (submission.slug) revalidatePath(`/feedback/${submission.slug}`);
+  revalidatePath(`/projects/${submission.project_id}`);
+  revalidatePath('/my-projects');
+  revalidatePath('/workload');
+  revalidatePath('/');
+  return true;
+}
+
+/**
+ * External client/unit revision request for a non-video deliverable on `/feedback/[slug]`.
+ */
+export async function externalRequestDeliverableRevision(
+  uuid: string,
+  deliverableId: number,
+  notes: string,
+  reviewerName?: string | null,
+) {
+  const cleanNotes = notes.trim();
+  if (!cleanNotes) return false;
+
+  const supabase = createServiceClient();
+
+  const { data: submission } = await supabase
+    .from('feedback_submission')
+    .select('project_id, slug')
+    .eq('submission_uuid', uuid)
+    .single();
+  if (!submission?.project_id) return false;
+
+  const authorName = await resolveExternalReviewer(supabase, submission.project_id, reviewerName);
+
+  await supabase.from('deliverable_feedback_log').insert({
+    deliverable_id: deliverableId,
+    feedback_text: cleanNotes,
+    status_context: 'Revision Requested',
+    author_type: 'lecturer',
+    author_name: authorName,
+    visibility: 'external',
+  });
+
+  const updateAttempt = await supabase
+    .from('project_deliverables')
+    .update({
+      status: 'In Progress',
+      revision_notes: cleanNotes,
+      revision_source: 'lecturer',
+      revision_author_name: authorName,
+    })
+    .eq('id', deliverableId)
+    .eq('project_id', submission.project_id);
+
+  let error = updateAttempt.error;
+  if (error?.code === '42703' || error?.code === 'PGRST204') {
+    // Pre-migration fallback: still move back to In Progress & append note to `notes`
+    const { data: cur } = await supabase
+      .from('project_deliverables')
+      .select('notes')
+      .eq('id', deliverableId)
+      .eq('project_id', submission.project_id)
+      .single();
+    const mergedNote = cur?.notes
+      ? `${cur.notes}\n\n[Revision — ${authorName}]: ${cleanNotes}`
+      : `[Revision — ${authorName}]: ${cleanNotes}`;
+    const retry = await supabase
+      .from('project_deliverables')
+      .update({ status: 'In Progress', notes: mergedNote })
+      .eq('id', deliverableId)
+      .eq('project_id', submission.project_id);
+    error = retry.error;
+  }
+
+  if (error) {
+    console.error('Error requesting deliverable revision:', error);
+    return false;
+  }
+
+  revalidatePath(`/feedback/${uuid}`);
+  if (submission.slug) revalidatePath(`/feedback/${submission.slug}`);
+  revalidatePath(`/projects/${submission.project_id}`);
+  revalidatePath('/my-projects');
+  revalidatePath('/workload');
+  revalidatePath('/');
+  return true;
+}
+
+export async function getExternalDeliverableFeedbackHistory(
+  uuid: string,
+  deliverableId: number,
+) {
+  const supabase = createServiceClient();
+
+  const { data: submission } = await supabase
+    .from('feedback_submission')
+    .select('project_id')
+    .eq('submission_uuid', uuid)
+    .single();
+  if (!submission) return [];
+
+  const { data: deliverable } = await supabase
+    .from('project_deliverables')
+    .select('id')
+    .eq('id', deliverableId)
+    .eq('project_id', submission.project_id)
+    .single();
+  if (!deliverable) return [];
+
+  const res = await supabase
+    .from('deliverable_feedback_log')
+    .select(
+      'id, deliverable_id, feedback_text, created_at, status_context, author_type, author_name, visibility',
+    )
+    .eq('deliverable_id', deliverableId)
+    .neq('visibility', 'internal')
+    .order('created_at', { ascending: false });
+
+  if (res.error) return [];
+  return res.data ?? [];
+}

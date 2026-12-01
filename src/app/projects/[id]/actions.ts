@@ -5,7 +5,7 @@ import { createClient } from '@/lib/supabase/server';
 import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
 import { MAIN_EDITOR_ROLE } from '@/lib/constants';
-import { type DesignSpecs } from '@/lib/types';
+import { type CategorySpecs, type DesignSpecs } from '@/lib/types';
 import {
   deriveLegacyProjectType,
   getCategoryConfig,
@@ -107,14 +107,71 @@ export async function updateProjectDetails(projectId: number, formData: FormData
   };
 
   const hasDesignFields = formData.has('design_fields_present');
+  const hasCategorySpecs = formData.has('category_specs_present');
+
+  let category_specs: CategorySpecs | null = null;
+  if (hasCategorySpecs) {
+    const pick = (k: string) => ((formData.get(k) as string | null) ?? '').trim();
+    const pickMulti = (k: string) =>
+      formData
+        .getAll(k)
+        .map(v => String(v).trim())
+        .filter(Boolean);
+
+    const venue_or_link = pick('cat_venue_or_link');
+    const event_time = pick('cat_event_time');
+    const target_audience = pick('cat_target_audience');
+    const expected_participants = pick('cat_expected_participants');
+    const speaker_or_host = pick('cat_speaker_or_host');
+    const materials_url = pick('cat_materials_url');
+    const onsite_pic = pick('cat_onsite_pic');
+    const episode_label = pick('cat_episode_label');
+    const guests = pick('cat_guests');
+    const podcast_format = pick('cat_podcast_format');
+    const campaign_brief = pick('cat_campaign_brief');
+    const coverage_types = pickMulti('cat_coverage_types');
+    const platforms = pickMulti('cat_platforms');
+
+    const candidate: CategorySpecs = {
+      ...(venue_or_link ? { venue_or_link } : {}),
+      ...(event_time ? { event_time } : {}),
+      ...(target_audience ? { target_audience } : {}),
+      ...(expected_participants ? { expected_participants } : {}),
+      ...(speaker_or_host ? { speaker_or_host } : {}),
+      ...(materials_url ? { materials_url } : {}),
+      ...(onsite_pic ? { onsite_pic } : {}),
+      ...(episode_label ? { episode_label } : {}),
+      ...(guests ? { guests } : {}),
+      ...(podcast_format ? { podcast_format } : {}),
+      ...(campaign_brief ? { campaign_brief } : {}),
+      ...(coverage_types.length > 0 ? { coverage_types } : {}),
+      ...(platforms.length > 0 ? { platforms } : {}),
+    };
+    category_specs = Object.keys(candidate).length > 0 ? candidate : null;
+  }
+
+  const fullPayload = {
+    ...baseProjectData,
+    ...(hasDesignFields ? { design_types, design_specs } : {}),
+    ...(hasCategorySpecs ? { category_specs } : {}),
+  };
+
   let { error } = await supabase
     .from('projects')
-    .update(hasDesignFields ? { ...baseProjectData, design_types, design_specs } : baseProjectData)
+    .update(fullPayload)
     .eq('id', projectId);
 
-  if (error?.code === '42703') {
-    const retry = await supabase.from('projects').update(baseProjectData).eq('id', projectId);
-    error = retry.error;
+  // Graceful pre-migration fallback if `category_specs` (or `design_specs`) isn't in Supabase yet
+  if (error?.code === '42703' || error?.code === 'PGRST204') {
+    const withoutCatSpecs = hasDesignFields
+      ? { ...baseProjectData, design_types, design_specs }
+      : baseProjectData;
+    const retry1 = await supabase.from('projects').update(withoutCatSpecs).eq('id', projectId);
+    error = retry1.error;
+    if (error?.code === '42703' || error?.code === 'PGRST204') {
+      const retry2 = await supabase.from('projects').update(baseProjectData).eq('id', projectId);
+      error = retry2.error;
+    }
   }
 
   if (error) {
@@ -1052,15 +1109,45 @@ export async function updateDeliverable(
   if (patch.asset_url !== undefined) updateData.asset_url = patch.asset_url?.trim() || null;
   if (patch.notes !== undefined) updateData.notes = patch.notes?.trim() || null;
 
-  const { error } = await supabase
+  const extraUpdate: Record<string, unknown> = { ...updateData };
+  if (patch.status === 'Review' || patch.status === 'Done') {
+    extraUpdate.revision_notes = null;
+    extraUpdate.revision_source = null;
+    extraUpdate.revision_author_name = null;
+  }
+
+  let { error } = await supabase
     .from('project_deliverables')
-    .update(updateData)
+    .update(extraUpdate)
     .eq('id', deliverableId)
     .eq('project_id', projectId);
+
+  if (error?.code === '42703' || error?.code === 'PGRST204') {
+    const retry = await supabase
+      .from('project_deliverables')
+      .update(updateData)
+      .eq('id', deliverableId)
+      .eq('project_id', projectId);
+    error = retry.error;
+  }
 
   if (error) {
     console.error('Error updating deliverable:', error);
     return { error: error.message || 'Failed to update deliverable.' };
+  }
+
+  // Record internal status transition audit log when table exists
+  if (patch.status === 'Review' || patch.status === 'Done') {
+    await supabase.from('deliverable_feedback_log').insert({
+      deliverable_id: deliverableId,
+      feedback_text:
+        patch.status === 'Review'
+          ? 'Sent to client for review.'
+          : 'Marked as Done by team.',
+      status_context: patch.status === 'Review' ? 'Ready for Review' : 'Approved',
+      author_type: 'editor',
+      visibility: 'external',
+    });
   }
 
   revalidatePath(`/projects/${projectId}`);
@@ -1068,6 +1155,127 @@ export async function updateDeliverable(
   revalidatePath('/workload');
   revalidatePath('/my-projects');
   revalidatePath('/reports');
+  return { success: true };
+}
+
+/**
+ * Reorders a deliverable up or down within a project (mirrors moveVideo).
+ */
+export async function moveDeliverable(
+  projectId: number,
+  deliverableId: number,
+  direction: 'up' | 'down',
+): Promise<{ success: true } | { error: string }> {
+  const supabase = await createClient();
+  const { data: items, error } = await supabase
+    .from('project_deliverables')
+    .select('id, position')
+    .eq('project_id', projectId)
+    .order('position', { ascending: true })
+    .order('id', { ascending: true });
+
+  if (error || !items) {
+    return { error: error?.message || 'Could not reorder deliverable.' };
+  }
+
+  const idx = items.findIndex(i => i.id === deliverableId);
+  if (idx === -1) return { success: true };
+  const targetIdx = direction === 'up' ? idx - 1 : idx + 1;
+  if (targetIdx < 0 || targetIdx >= items.length) return { success: true };
+
+  // Normalize sequential positions if duplicates exist, then swap idx <-> targetIdx
+  const reordered = [...items];
+  const [moved] = reordered.splice(idx, 1);
+  reordered.splice(targetIdx, 0, moved);
+
+  await Promise.all(
+    reordered.map((item, pos) =>
+      supabase
+        .from('project_deliverables')
+        .update({ position: pos + 1 })
+        .eq('id', item.id)
+        .eq('project_id', projectId),
+    ),
+  );
+
+  revalidatePath(`/projects/${projectId}`);
+  revalidatePath('/');
+  revalidatePath('/my-projects');
+  return { success: true };
+}
+
+/**
+ * Bulk-creates deliverables (e.g. 1-click "Generate from Design Brief").
+ */
+export async function bulkAddDeliverables(
+  projectId: number,
+  items: { title: string; deliverable_type: string; assignee_id?: string | null }[],
+): Promise<{ success: true; added: number } | { error: string }> {
+  const clean = items
+    .map(i => ({
+      title: i.title.trim(),
+      deliverable_type: i.deliverable_type.trim() || 'Graphic Design',
+      assignee_id: i.assignee_id?.trim() || null,
+    }))
+    .filter(i => i.title.length > 0);
+  if (clean.length === 0) return { error: 'Nothing to add.' };
+
+  const supabase = await createClient();
+  const { data: maxPosData } = await supabase
+    .from('project_deliverables')
+    .select('position')
+    .eq('project_id', projectId)
+    .order('position', { ascending: false })
+    .limit(1)
+    .maybeSingle();
+
+  const startPos = (maxPosData?.position ?? 0) + 1;
+  const rows = clean.map((item, idx) => ({
+    project_id: projectId,
+    title: item.title,
+    deliverable_type: item.deliverable_type,
+    assignee_id: item.assignee_id,
+    status: 'Requested',
+    position: startPos + idx,
+  }));
+
+  const { error } = await supabase.from('project_deliverables').insert(rows);
+  if (error) {
+    console.error('Error bulk-adding deliverables:', error);
+    return { error: error.message || 'Failed to add deliverables.' };
+  }
+
+  revalidatePath(`/projects/${projectId}`);
+  revalidatePath('/');
+  revalidatePath('/workload');
+  revalidatePath('/my-projects');
+  revalidatePath('/reports');
+  return { success: true, added: rows.length };
+}
+
+/**
+ * Batch-updates per-deliverable deadlines (mirrors bulkUpdateVideoDeadlines).
+ */
+export async function bulkUpdateDeliverableDeadlines(
+  projectId: number,
+  updates: { id: number; due_date: string | null }[],
+): Promise<{ success: true } | { error: string }> {
+  const supabase = await createClient();
+  for (const u of updates) {
+    const { error } = await supabase
+      .from('project_deliverables')
+      .update({ due_date: u.due_date?.trim() || null })
+      .eq('id', u.id)
+      .eq('project_id', projectId);
+    if (error) {
+      console.error('Error updating deliverable deadline:', error);
+      return { error: error.message || 'Failed to save deliverable deadlines.' };
+    }
+  }
+  revalidatePath(`/projects/${projectId}`);
+  revalidatePath('/');
+  revalidatePath('/workload');
+  revalidatePath('/my-projects');
   return { success: true };
 }
 

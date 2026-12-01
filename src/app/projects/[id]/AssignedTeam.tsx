@@ -29,6 +29,7 @@ import {
 type Workload = {
   member_name: string;
   active_videos: number;
+  load_label?: string;
 };
 
 type AssignedTeamProps = {
@@ -141,14 +142,19 @@ export default function AssignedTeam({
 
   const profilesByRole = useMemo(() => {
     const workloadMap = new Map(
-      (workloadData || []).map(item => [item.member_name, item.active_videos]),
+      (workloadData || []).map(item => [item.member_name, item]),
     );
     const enriched = profiles
       .filter(profile => profile.is_active !== false)
-      .map(profile => ({
-        ...profile,
-        workload: workloadMap.get(profile.full_name) || 0,
-      }));
+      .map(profile => {
+        const wl = workloadMap.get(profile.full_name);
+        const activeVideos = wl?.active_videos || 0;
+        return {
+          ...profile,
+          workload: activeVideos,
+          workloadLabel: wl?.load_label ?? `${activeVideos} active videos`,
+        };
+      });
 
     enriched.sort((a, b) => a.full_name.localeCompare(b.full_name));
 
@@ -258,7 +264,7 @@ export default function AssignedTeam({
                         >
                           {p.full_name}{' '}
                           <span className="ml-1 text-muted-foreground">
-                            ({p.workload} active videos)
+                            ({p.workloadLabel})
                           </span>
                         </SelectItem>
                       ))}
@@ -277,7 +283,7 @@ export default function AssignedTeam({
                         >
                           {p.full_name}{' '}
                           <span className="ml-1 text-muted-foreground">
-                            ({p.workload} active videos)
+                            ({p.workloadLabel})
                           </span>
                         </SelectItem>
                       ))}
@@ -296,7 +302,7 @@ export default function AssignedTeam({
                         >
                           {p.full_name}{' '}
                           <span className="ml-1 text-muted-foreground">
-                            ({p.workload} active videos)
+                            ({p.workloadLabel})
                           </span>
                         </SelectItem>
                       ))}

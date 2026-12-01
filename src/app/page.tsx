@@ -47,8 +47,12 @@ type StatsDeliverable = {
   id: number;
   project_id: number;
   title: string | null;
+  deliverable_type?: string | null;
   status: string;
   due_date: string | null;
+  delivered_at?: string | null;
+  asset_url?: string | null;
+  position?: number | null;
   assignee_id: string | null;
 };
 
@@ -153,7 +157,11 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
     supabase.from('faculties').select('id, name'),
     supabase.from('profiles').select('id, full_name, role'),
     supabase.from('lecturers').select('id, name'),
-    supabase.from('project_deliverables').select('id, project_id, title, status, due_date, assignee_id'),
+    supabase
+      .from('project_deliverables')
+      .select('id, project_id, title, deliverable_type, status, due_date, delivered_at, asset_url, position, assignee_id')
+      .order('position', { ascending: true })
+      .order('id', { ascending: true }),
   ]);
 
   const deliverablesByProject = new Map<number, StatsDeliverable[]>();

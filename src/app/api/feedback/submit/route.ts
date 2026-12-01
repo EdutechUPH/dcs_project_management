@@ -94,16 +94,16 @@ export async function POST(request: Request) {
 
     const projectId = data.project_id;
     if (projectId) {
-      const { data: videos } = await supabase
-        .from('videos')
-        .select('status')
-        .eq('project_id', projectId);
+      const [{ data: videos }, { data: deliverables }] = await Promise.all([
+        supabase.from('videos').select('status').eq('project_id', projectId),
+        supabase.from('project_deliverables').select('status').eq('project_id', projectId),
+      ]);
 
-      const allVideosDone =
-        videos &&
-        videos.length > 0 &&
-        videos.every((v: { status: string }) => v.status === 'Done');
-      if (allVideosDone) {
+      const videoRows = (videos ?? []) as { status: string }[];
+      const delivRows = (deliverables ?? []) as { status: string }[];
+      const allVideosDone = videoRows.every(v => v.status === 'Done');
+      const allDeliverablesDone = delivRows.every(d => d.status === 'Done');
+      if (allVideosDone && allDeliverablesDone) {
         await supabase.from('projects').update({ status: 'Done' }).eq('id', projectId);
       }
 

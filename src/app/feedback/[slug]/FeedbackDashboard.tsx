@@ -11,12 +11,19 @@ import {
   Clock,
   ExternalLink,
   History as HistoryIcon,
+  Layers,
   Loader2,
   MessageSquare,
   PlayCircle,
   Send,
 } from 'lucide-react';
-import { type Project, type Video, type VideoFeedbackLog } from '@/lib/types';
+import {
+  type DeliverableFeedbackLog,
+  type Project,
+  type ProjectDeliverable,
+  type Video,
+  type VideoFeedbackLog,
+} from '@/lib/types';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
@@ -29,8 +36,11 @@ import {
 import { Textarea } from '@/components/ui/textarea';
 import { cn } from '@/lib/utils';
 import {
+  externalApproveDeliverable,
   externalApproveVideo,
+  externalRequestDeliverableRevision,
   externalRequestRevision,
+  getExternalDeliverableFeedbackHistory,
   getExternalVideoFeedbackHistory,
 } from './actions';
 import FeedbackSurveyForm from './FeedbackSurveyForm';
@@ -40,6 +50,8 @@ type DashboardProps = {
   submissionUuid: string;
   submittedAt: string | null;
   initialExternalLogs: Record<number, VideoFeedbackLog[]>;
+  initialDeliverables?: ProjectDeliverable[];
+  initialDeliverableLogs?: Record<number, DeliverableFeedbackLog[]>;
 };
 
 export default function FeedbackDashboard({
@@ -47,15 +59,23 @@ export default function FeedbackDashboard({
   submissionUuid,
   submittedAt,
   initialExternalLogs,
+  initialDeliverables = [],
+  initialDeliverableLogs = {},
 }: DashboardProps) {
   const [videos, setVideos] = useState<Video[]>(project.videos || []);
+  const [deliverables, setDeliverables] = useState<ProjectDeliverable[]>(initialDeliverables);
   const [submittedAtState, setSubmittedAtState] = useState<string | null>(submittedAt);
   const [historyLogs, setHistoryLogs] =
     useState<Record<number, VideoFeedbackLog[]>>(initialExternalLogs);
+  const [deliverableHistoryLogs, setDeliverableHistoryLogs] =
+    useState<Record<number, DeliverableFeedbackLog[]>>(initialDeliverableLogs);
   const [expandedHistory, setExpandedHistory] = useState<Record<number, boolean>>({});
   const [loadingHistory, setLoadingHistory] = useState<Record<number, boolean>>({});
+  const [expandedDelivHistory, setExpandedDelivHistory] = useState<Record<number, boolean>>({});
+  const [loadingDelivHistory, setLoadingDelivHistory] = useState<Record<number, boolean>>({});
 
   const [selectedVideo, setSelectedVideo] = useState<Video | null>(null);
+  const [selectedDeliverable, setSelectedDeliverable] = useState<ProjectDeliverable | null>(null);
   const [revisionNote, setRevisionNote] = useState('');
   const [reviewerNameInput, setReviewerNameInput] = useState('');
   const [isDialogOpen, setIsDialogOpen] = useState(false);
@@ -69,9 +89,29 @@ export default function FeedbackDashboard({
   const isCourseProject = !project.project_category || project.project_category === 'Course Video';
 
   const visibleVideos = videos.filter(v => ['Review', 'Done', 'Video Editing'].includes(v.status));
-  const doneCount = videos.filter(v => v.status === 'Done').length;
-  const allApproved = videos.length > 0 && doneCount === videos.length;
-  const inReviewCount = videos.filter(v => v.status === 'Review').length;
+  const visibleDeliverables = deliverables.filter(
+    d =>
+      d.status === 'Review' ||
+      d.status === 'Done' ||
+      (d.status === 'In Progress' && Boolean(d.revision_notes)),
+  );
+  const doneVideos = videos.filter(v => v.status === 'Done').length;
+  const doneDeliverables = deliverables.filter(d => d.status === 'Done').length;
+  const totalItems = videos.length + deliverables.length;
+  const doneItems = doneVideos + doneDeliverables;
+  const allApproved =
+    totalItems === 0 || (doneVideos === videos.length && doneDeliverables === deliverables.length);
+  const inReviewCount =
+    videos.filter(v => v.status === 'Review').length +
+    deliverables.filter(d => d.status === 'Review').length;
+  const hasVideos = videos.length > 0;
+  const hasDeliverables = deliverables.length > 0;
+  const itemLabelPlural =
+    hasVideos && !hasDeliverables
+      ? 'videos'
+      : !hasVideos && hasDeliverables
+        ? 'deliverables'
+        : 'items';
 
   const refreshHistory = async (videoId: number) => {
     setLoadingHistory(prev => ({ ...prev, [videoId]: true }));
@@ -80,11 +120,29 @@ export default function FeedbackDashboard({
     setLoadingHistory(prev => ({ ...prev, [videoId]: false }));
   };
 
+  const refreshDeliverableHistory = async (deliverableId: number) => {
+    setLoadingDelivHistory(prev => ({ ...prev, [deliverableId]: true }));
+    const data = await getExternalDeliverableFeedbackHistory(submissionUuid, deliverableId);
+    setDeliverableHistoryLogs(prev => ({
+      ...prev,
+      [deliverableId]: (data as DeliverableFeedbackLog[]) || [],
+    }));
+    setLoadingDelivHistory(prev => ({ ...prev, [deliverableId]: false }));
+  };
+
   const toggleHistory = (videoId: number) => {
     const nextOpen = !expandedHistory[videoId];
     setExpandedHistory(prev => ({ ...prev, [videoId]: nextOpen }));
     if (nextOpen && !historyLogs[videoId]) {
       refreshHistory(videoId);
+    }
+  };
+
+  const toggleDeliverableHistory = (deliverableId: number) => {
+    const nextOpen = !expandedDelivHistory[deliverableId];
+    setExpandedDelivHistory(prev => ({ ...prev, [deliverableId]: nextOpen }));
+    if (nextOpen && !deliverableHistoryLogs[deliverableId]) {
+      refreshDeliverableHistory(deliverableId);
     }
   };
 
@@ -112,38 +170,98 @@ export default function FeedbackDashboard({
     setIsSubmitting(false);
   };
 
+  const handleApproveDeliverable = async (item: ProjectDeliverable) => {
+    if (!confirm(`Approve "${item.title}" as final?`)) return;
+    setIsSubmitting(true);
+    const updated = await externalApproveDeliverable(
+      submissionUuid,
+      item.id,
+      reviewerNameInput.trim() || requesterLabel,
+    );
+    if (updated) {
+      setDeliverables(prev =>
+        prev.map(d =>
+          d.id === item.id
+            ? { ...d, status: 'Done', revision_notes: null, revision_source: null }
+            : d,
+        ),
+      );
+      await refreshDeliverableHistory(item.id);
+      toast.success('Deliverable approved!');
+    } else {
+      toast.error('Failed to approve deliverable. Please try again.');
+    }
+    setIsSubmitting(false);
+  };
+
   const handleRequestRevision = async () => {
-    if (!selectedVideo || !revisionNote.trim()) return;
+    if ((!selectedVideo && !selectedDeliverable) || !revisionNote.trim()) return;
     setIsSubmitting(true);
     const cleanNote = revisionNote.trim();
     const author = reviewerNameInput.trim() || requesterLabel || 'Reviewer';
-    const updated = await externalRequestRevision(
-      submissionUuid,
-      selectedVideo.id,
-      cleanNote,
-      author,
-    );
-    if (updated) {
-      setVideos(prev =>
-        prev.map(v =>
-          v.id === selectedVideo.id
-            ? {
-                ...v,
-                status: 'Video Editing',
-                revision_notes: cleanNote,
-                revision_source: 'lecturer',
-                revision_author_name: author,
-              }
-            : v,
-        ),
+
+    if (selectedDeliverable) {
+      const updated = await externalRequestDeliverableRevision(
+        submissionUuid,
+        selectedDeliverable.id,
+        cleanNote,
+        author,
       );
-      await refreshHistory(selectedVideo.id);
-      setIsDialogOpen(false);
-      setRevisionNote('');
-      setSelectedVideo(null);
-      toast.success('Revision request sent to the production team.');
-    } else {
-      toast.error('Failed to submit revision request.');
+      if (updated) {
+        setDeliverables(prev =>
+          prev.map(d =>
+            d.id === selectedDeliverable.id
+              ? {
+                  ...d,
+                  status: 'In Progress',
+                  revision_notes: cleanNote,
+                  revision_source: 'lecturer',
+                  revision_author_name: author,
+                }
+              : d,
+          ),
+        );
+        await refreshDeliverableHistory(selectedDeliverable.id);
+        setIsDialogOpen(false);
+        setRevisionNote('');
+        setSelectedDeliverable(null);
+        toast.success('Revision request sent to the production team.');
+      } else {
+        toast.error('Failed to submit revision request.');
+      }
+      setIsSubmitting(false);
+      return;
+    }
+
+    if (selectedVideo) {
+      const updated = await externalRequestRevision(
+        submissionUuid,
+        selectedVideo.id,
+        cleanNote,
+        author,
+      );
+      if (updated) {
+        setVideos(prev =>
+          prev.map(v =>
+            v.id === selectedVideo.id
+              ? {
+                  ...v,
+                  status: 'Video Editing',
+                  revision_notes: cleanNote,
+                  revision_source: 'lecturer',
+                  revision_author_name: author,
+                }
+              : v,
+          ),
+        );
+        await refreshHistory(selectedVideo.id);
+        setIsDialogOpen(false);
+        setRevisionNote('');
+        setSelectedVideo(null);
+        toast.success('Revision request sent to the production team.');
+      } else {
+        toast.error('Failed to submit revision request.');
+      }
     }
     setIsSubmitting(false);
   };
@@ -173,7 +291,7 @@ export default function FeedbackDashboard({
             </span>
             <div className="leading-tight">
               <span className="font-display block text-[15px] font-bold tracking-[-0.02em] text-white">
-                DCS Video Review Portal
+                {hasVideos ? 'DCS Video Review Portal' : 'DCS Project Review Portal'}
               </span>
               <span className="block text-[11px] text-slate-400">
                 Center for Teaching &amp; Learning · UPH
@@ -181,9 +299,15 @@ export default function FeedbackDashboard({
             </div>
           </div>
 
-          <span className="rounded-full border border-white/15 bg-white/10 px-3 py-1 text-xs font-semibold tabular-nums text-slate-100">
-            {doneCount} / {videos.length} approved
-          </span>
+          {totalItems > 0 ? (
+            <span className="rounded-full border border-white/15 bg-white/10 px-3 py-1 text-xs font-semibold tabular-nums text-slate-100">
+              {doneItems} / {totalItems} approved
+            </span>
+          ) : (
+            <span className="rounded-full border border-white/15 bg-white/10 px-3 py-1 text-xs font-semibold text-slate-100">
+              Feedback Survey
+            </span>
+          )}
         </div>
       </header>
 
@@ -212,22 +336,32 @@ export default function FeedbackDashboard({
             {inReviewCount > 0 ? (
               <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-200 bg-amber-50 px-3 py-1 text-xs font-semibold text-amber-800">
                 <Clock className="h-3.5 w-3.5" />
-                {inReviewCount} {inReviewCount === 1 ? 'video' : 'videos'} ready for your review
+                {inReviewCount}{' '}
+                {inReviewCount === 1
+                  ? hasVideos && !hasDeliverables
+                    ? 'video'
+                    : !hasVideos && hasDeliverables
+                      ? 'deliverable'
+                      : 'item'
+                  : itemLabelPlural}{' '}
+                ready for your review
               </span>
-            ) : allApproved ? (
+            ) : allApproved && totalItems > 0 ? (
               <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1 text-xs font-semibold text-emerald-800">
                 <CheckCircle2 className="h-3.5 w-3.5" />
-                All videos approved
+                All {itemLabelPlural} approved
               </span>
             ) : null}
           </div>
 
-          {allApproved && !submittedAtState ? (
+          {allApproved && !submittedAtState && totalItems > 0 ? (
             <div className="mt-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-emerald-200/90 bg-emerald-50/75 px-4 py-3.5 text-[13.5px] text-emerald-950">
               <div className="flex items-start gap-2.5">
                 <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600" />
                 <div>
-                  <span className="font-semibold">All {videos.length} videos have been approved.</span>{' '}
+                  <span className="font-semibold">
+                    All {totalItems} {itemLabelPlural} have been approved.
+                  </span>{' '}
                   <span className="text-emerald-900/85">
                     Please share your final feedback on our production service.
                   </span>
@@ -250,31 +384,228 @@ export default function FeedbackDashboard({
             <div className="mt-5 flex items-center gap-2.5 rounded-xl border border-emerald-200/80 bg-emerald-50/60 px-4 py-3 text-[13px] text-emerald-900">
               <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600" />
               <span>
-                All videos are approved and your final satisfaction survey was submitted on{' '}
+                {totalItems > 0 ? `All ${itemLabelPlural} are approved and your ` : 'Your '}
+                final satisfaction survey was submitted on{' '}
                 <strong>{format(new Date(submittedAtState), 'd MMMM yyyy')}</strong>.
               </span>
             </div>
-          ) : (
+          ) : totalItems > 0 ? (
             <div className="mt-5 flex items-start gap-3 rounded-xl border border-blue-200/80 bg-blue-50/70 px-4 py-3 text-[13px] leading-relaxed text-blue-950">
               <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-blue-600" />
               <div>
-                Watch each video using <strong>Open video</strong>, then click{' '}
-                <strong>Approve</strong> if it’s ready or <strong>Request revision</strong> to send
-                changes to our editor. Your previous revision requests stay saved right on each video
-                card so you can easily verify every update.
+                {hasVideos && !hasDeliverables ? (
+                  <>
+                    Watch each video using <strong>Open video</strong>, then click{' '}
+                    <strong>Approve</strong> if it’s ready or <strong>Request revision</strong> to
+                    send changes to our editor. Your previous revision requests stay saved right on
+                    each video card so you can easily verify every update.
+                  </>
+                ) : (
+                  <>
+                    Review each item using <strong>Open asset</strong> / <strong>Open video</strong>
+                    , then click <strong>Approve</strong> if it’s ready or{' '}
+                    <strong>Request revision</strong> to send changes back to our team.
+                  </>
+                )}
               </div>
             </div>
-          )}
+          ) : null}
         </section>
 
+        {/* Deliverables Review List (Graphic Design, Workshop, Event, Social Media, etc.) */}
+        {visibleDeliverables.length > 0 && (
+          <div className="space-y-4">
+            {hasVideos && (
+              <h2 className="flex items-center gap-2 text-sm font-semibold uppercase tracking-wide text-slate-500">
+                <Layers className="h-4 w-4 text-violet-500" />
+                Deliverables ({doneDeliverables}/{deliverables.length} approved)
+              </h2>
+            )}
+            {visibleDeliverables.map((item, idx) => {
+              const logs = deliverableHistoryLogs[item.id] ?? [];
+              const externalRevisions = logs.filter(l => l.status_context === 'Revision Requested');
+              const showRevisionNote =
+                item.status === 'In Progress' && Boolean(item.revision_notes?.trim());
+              const statusPill =
+                item.status === 'Done'
+                  ? { label: 'Approved', cls: 'border-emerald-200 bg-emerald-50 text-emerald-800' }
+                  : item.status === 'Review'
+                    ? {
+                        label:
+                          externalRevisions.length > 0
+                            ? `Updated · Ready for review`
+                            : 'Ready for your review',
+                        cls: 'border-amber-200 bg-amber-50 text-amber-800',
+                      }
+                    : {
+                        label: 'In revision with team',
+                        cls: 'border-blue-200 bg-blue-50 text-blue-800',
+                      };
+
+              return (
+                <article
+                  key={`deliv-${item.id}`}
+                  className={cn(
+                    'overflow-hidden rounded-2xl border bg-white shadow-[0_1px_2px_rgba(15,23,42,0.04)] transition-all',
+                    item.status === 'Review'
+                      ? 'border-amber-300/90 ring-1 ring-amber-100'
+                      : 'border-slate-200/90',
+                  )}
+                >
+                  <div className="p-5 sm:p-6">
+                    <div className="flex flex-wrap items-start justify-between gap-3">
+                      <div className="min-w-0 flex-1">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="font-mono text-xs font-semibold text-slate-400">
+                            {String(idx + 1).padStart(2, '0')}
+                          </span>
+                          <h3 className="text-[16px] font-semibold text-slate-900">{item.title}</h3>
+                          <span className="rounded-full border border-violet-200 bg-violet-50 px-2.5 py-0.5 text-[11px] font-semibold text-violet-700">
+                            {item.deliverable_type}
+                          </span>
+                          <span
+                            className={cn(
+                              'rounded-full border px-2.5 py-0.5 text-[11px] font-semibold',
+                              statusPill.cls,
+                            )}
+                          >
+                            {statusPill.label}
+                          </span>
+                        </div>
+                        {item.notes && (
+                          <p className="mt-1.5 text-xs text-slate-500">{item.notes}</p>
+                        )}
+                      </div>
+
+                      {item.asset_url && (
+                        <a
+                          href={item.asset_url}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3.5 text-xs font-semibold text-slate-800 shadow-2xs transition-colors hover:border-[var(--brand-border)] hover:bg-[var(--brand-soft)] hover:text-[color:var(--brand-ink)]"
+                        >
+                          <ExternalLink className="h-3.5 w-3.5" />
+                          Open asset
+                        </a>
+                      )}
+                    </div>
+
+                    {showRevisionNote && (
+                      <div className="mt-4 rounded-xl border border-amber-200 bg-amber-50/75 px-4 py-3 text-xs text-amber-950">
+                        <p className="font-semibold">Your revision request:</p>
+                        <p className="mt-1 whitespace-pre-wrap text-amber-900">
+                          {item.revision_notes}
+                        </p>
+                      </div>
+                    )}
+
+                    <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 pt-4">
+                      <button
+                        type="button"
+                        onClick={() => toggleDeliverableHistory(item.id)}
+                        className="inline-flex cursor-pointer items-center gap-1.5 text-xs font-medium text-slate-500 hover:text-slate-900"
+                      >
+                        <HistoryIcon className="h-3.5 w-3.5" />
+                        {expandedDelivHistory[item.id] ? 'Hide history' : 'Review history'}
+                        {logs.length > 0 && (
+                          <span className="rounded-full bg-slate-100 px-1.5 py-0.25 text-[10px] font-semibold tabular-nums text-slate-600">
+                            {logs.length}
+                          </span>
+                        )}
+                      </button>
+
+                      {item.status === 'Review' ? (
+                        <div className="flex flex-wrap items-center gap-2">
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            disabled={isSubmitting}
+                            onClick={() => {
+                              setSelectedVideo(null);
+                              setSelectedDeliverable(item);
+                              setRevisionNote('');
+                              setIsDialogOpen(true);
+                            }}
+                            className="h-9 cursor-pointer border-amber-300 bg-amber-50/60 text-amber-900 hover:bg-amber-100/80"
+                          >
+                            <MessageSquare className="mr-1.5 h-3.5 w-3.5" />
+                            Request revision
+                          </Button>
+                          <Button
+                            type="button"
+                            size="sm"
+                            disabled={isSubmitting}
+                            onClick={() => handleApproveDeliverable(item)}
+                            className="h-9 cursor-pointer bg-emerald-600 text-white hover:bg-emerald-700"
+                          >
+                            <CheckCircle2 className="mr-1.5 h-3.5 w-3.5" />
+                            Approve
+                          </Button>
+                        </div>
+                      ) : item.status === 'Done' ? (
+                        <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-700">
+                          <CheckCircle2 className="h-4 w-4" />
+                          Approved
+                        </span>
+                      ) : (
+                        <span className="text-xs font-medium text-blue-700">
+                          Team is working on your revision…
+                        </span>
+                      )}
+                    </div>
+                  </div>
+
+                  {expandedDelivHistory[item.id] && (
+                    <div className="border-t border-slate-100 bg-slate-50/75 px-5 py-4 sm:px-6">
+                      {loadingDelivHistory[item.id] ? (
+                        <div className="flex items-center gap-2 text-xs text-slate-500">
+                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                          Loading history…
+                        </div>
+                      ) : logs.length === 0 ? (
+                        <p className="text-xs text-slate-500">No review notes recorded yet.</p>
+                      ) : (
+                        <div className="space-y-3 border-l-2 border-slate-200 pl-4">
+                          {logs.map(log => (
+                            <div key={log.id} className="text-xs">
+                              <div className="flex flex-wrap items-center gap-2">
+                                <span className="font-semibold text-slate-800">
+                                  {log.status_context || 'Update'}
+                                </span>
+                                <span className="text-[11px] text-slate-400">
+                                  {format(new Date(log.created_at), 'd MMM yyyy, HH:mm')}
+                                </span>
+                              </div>
+                              <p className="mt-0.5 whitespace-pre-wrap text-slate-700">
+                                {log.feedback_text}
+                              </p>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </article>
+              );
+            })}
+          </div>
+        )}
+
         {/* Video List */}
-        {visibleVideos.length === 0 ? (
+        {visibleVideos.length === 0 && visibleDeliverables.length === 0 && totalItems > 0 ? (
           <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-10 text-center text-sm text-slate-500">
-            Videos for this project are still in production and will appear here as soon as they are
+            Items for this project are still in production and will appear here as soon as they are
             ready for your review.
           </div>
-        ) : (
+        ) : visibleVideos.length > 0 ? (
           <div className="space-y-4">
+            {hasDeliverables && (
+              <h2 className="flex items-center gap-2 text-sm font-semibold uppercase tracking-wide text-slate-500">
+                <PlayCircle className="h-4 w-4 text-slate-400" />
+                Videos ({doneVideos}/{videos.length} approved)
+              </h2>
+            )}
             {visibleVideos.map((video, idx) => {
               const logs = historyLogs[video.id] ?? [];
               const externalRevisions = logs.filter(l => l.status_context === 'Revision Requested');
@@ -537,14 +868,25 @@ export default function FeedbackDashboard({
               );
             })}
           </div>
-        )}
+        ) : null}
 
         {/* Request Revision Modal */}
-        <Dialog open={isDialogOpen} onOpenChange={setIsDialogOpen}>
+        <Dialog
+          open={isDialogOpen}
+          onOpenChange={open => {
+            setIsDialogOpen(open);
+            if (!open) {
+              setSelectedVideo(null);
+              setSelectedDeliverable(null);
+            }
+          }}
+        >
           <DialogContent className="max-w-lg">
             <DialogHeader>
               <DialogTitle>Request revision</DialogTitle>
-              <DialogDescription>{selectedVideo?.title}</DialogDescription>
+              <DialogDescription>
+                {selectedDeliverable?.title ?? selectedVideo?.title}
+              </DialogDescription>
             </DialogHeader>
 
             <div className="space-y-4 py-1">
@@ -586,7 +928,11 @@ export default function FeedbackDashboard({
                   What needs to be changed?
                 </label>
                 <Textarea
-                  placeholder="e.g. 00:45 — increase voice volume slightly; 02:10 — fix typo on slide title…"
+                  placeholder={
+                    selectedDeliverable
+                      ? 'e.g. Change headline font size; update event date on page 2…'
+                      : 'e.g. 00:45 — increase voice volume slightly; 02:10 — fix typo on slide title…'
+                  }
                   value={revisionNote}
                   onChange={e => setRevisionNote(e.target.value)}
                   rows={4}
@@ -627,6 +973,8 @@ export default function FeedbackDashboard({
               <FeedbackSurveyForm
                 project={project}
                 submissionUuid={submissionUuid}
+                hasVideos={hasVideos}
+                hasDeliverables={hasDeliverables}
                 onSubmitted={setSubmittedAtState}
               />
             )}

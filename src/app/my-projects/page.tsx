@@ -37,6 +37,7 @@ type RawProfile = {
   id: string;
   full_name: string;
   role: string | null;
+  default_project_role?: string | null;
   is_active?: boolean | null;
 };
 
@@ -59,7 +60,7 @@ export default async function MyProjectsPage({
   const [profilesRes, yearScope] = await Promise.all([
     supabase
       .from('profiles')
-      .select('id, full_name, role, is_active')
+      .select('id, full_name, role, default_project_role, is_active')
       .order('full_name'),
     getYearScope(supabase),
   ]);
@@ -249,6 +250,8 @@ export default async function MyProjectsPage({
 
   let myDirectActiveVideos = 0;
   let allOngoingVideosLeft = 0;
+  let myDirectActiveDeliverables = 0;
+  let allOngoingDeliverablesLeft = 0;
   let myAudioPendingTotal = 0;
   const revisionItems: AttentionRevisionItem[] = [];
   const urgentDeadlines: AttentionDeadlineItem[] = [];
@@ -258,8 +261,35 @@ export default async function MyProjectsPage({
 
   for (const proj of ongoingProjects) {
     const videos = proj.videos ?? [];
+    const deliverables = proj.project_deliverables ?? [];
     const remaining = videos.filter(v => v.status !== 'Done');
     allOngoingVideosLeft += remaining.length;
+
+    const remainingDelivs = deliverables.filter(d => d.status !== 'Done');
+    allOngoingDeliverablesLeft += remainingDelivs.length;
+    const myRemainingDelivs = remainingDelivs.filter(
+      d => d.assignee_id === targetId && d.status !== 'Review',
+    );
+    myDirectActiveDeliverables += myRemainingDelivs.length;
+
+    for (const d of deliverables) {
+      if (d.status === 'In Progress' && d.revision_notes) {
+        const relevant = !d.assignee_id || d.assignee_id === targetId;
+        if (relevant) {
+          revisionItems.push({
+            projectId: proj.id,
+            courseName: proj.course_name,
+            videoId: d.id,
+            videoTitle: d.title,
+            notes: d.revision_notes,
+            isDirectEditor: d.assignee_id === targetId,
+            isAudioRework: false,
+            revisionSource: d.revision_source ?? 'lecturer',
+            revisionAuthorName: d.revision_author_name ?? null,
+          });
+        }
+      }
+    }
 
     const myOwnedVideos = videos.filter(v => v.main_editor_id === targetId);
     const myRemaining = remaining.filter(
@@ -413,6 +443,86 @@ export default async function MyProjectsPage({
     (sum, p) => sum + (p.videos ?? []).filter(v => v.status === 'Done').length,
     0,
   );
+  const completedDeliverablesCount = completedProjects.reduce(
+    (sum, p) => sum + (p.project_deliverables ?? []).filter(d => d.status === 'Done').length,
+    0,
+  );
+  const isNonVideoSpecialty = Boolean(
+    targetProfile.default_project_role &&
+      targetProfile.default_project_role !== 'Sound Engineer',
+  );
+  const isSoundEngineerSpecialty = targetProfile.default_project_role === 'Sound Engineer';
+
+  const activeMetric = (() => {
+    if (isSoundEngineerSpecialty && myDirectActiveVideos === 0) {
+      return {
+        label: 'Audio Pending',
+        value: myAudioPendingTotal,
+        sub:
+          audioQueueItems.length > 0
+            ? `Across ${audioQueueItems.length} ${audioQueueItems.length === 1 ? 'project' : 'projects'} waiting on audio`
+            : 'No videos waiting on audio right now',
+      };
+    }
+    if (isNonVideoSpecialty && myDirectActiveVideos === 0) {
+      const value =
+        myDirectActiveDeliverables > 0
+          ? myDirectActiveDeliverables
+          : allOngoingDeliverablesLeft;
+      return {
+        label: 'Deliverables Left',
+        value,
+        sub:
+          myDirectActiveDeliverables > 0 && allOngoingDeliverablesLeft > myDirectActiveDeliverables
+            ? `${allOngoingDeliverablesLeft} total unfinished across assigned projects`
+            : 'Unfinished deliverables across assigned projects',
+      };
+    }
+    if (myDirectActiveVideos > 0 && myDirectActiveDeliverables > 0) {
+      return {
+        label: 'My Items to Complete',
+        value: myDirectActiveVideos + myDirectActiveDeliverables,
+        sub: `${myDirectActiveVideos} videos · ${myDirectActiveDeliverables} deliverables`,
+      };
+    }
+    if (myDirectActiveVideos > 0) {
+      return {
+        label: 'My Videos to Edit',
+        value: myDirectActiveVideos,
+        sub: `${allOngoingVideosLeft} total unfinished across assigned projects`,
+      };
+    }
+    if (myDirectActiveDeliverables > 0 || (allOngoingDeliverablesLeft > 0 && allOngoingVideosLeft === 0)) {
+      const value =
+        myDirectActiveDeliverables > 0
+          ? myDirectActiveDeliverables
+          : allOngoingDeliverablesLeft;
+      return {
+        label: 'Deliverables Left',
+        value,
+        sub: 'Unfinished deliverables across assigned projects',
+      };
+    }
+    if (myAudioPendingTotal > 0) {
+      return {
+        label: 'Audio Pending',
+        value: myAudioPendingTotal,
+        sub: `Across ${audioQueueItems.length} ${audioQueueItems.length === 1 ? 'project' : 'projects'} waiting on audio`,
+      };
+    }
+    if (allOngoingDeliverablesLeft > 0 && allOngoingVideosLeft > 0) {
+      return {
+        label: 'Active Items Left',
+        value: allOngoingVideosLeft + allOngoingDeliverablesLeft,
+        sub: `${allOngoingVideosLeft} videos · ${allOngoingDeliverablesLeft} deliverables`,
+      };
+    }
+    return {
+      label: 'Active Videos Left',
+      value: allOngoingVideosLeft,
+      sub: 'Unfinished videos across assigned projects',
+    };
+  })();
 
   const scopeName = showingAllYears
     ? 'All years'
@@ -528,26 +638,12 @@ export default async function MyProjectsPage({
 
           <div className="rounded-2xl border border-indigo-200/90 bg-gradient-to-br from-indigo-50 via-indigo-50/40 to-white px-5 py-4 shadow-[0_4px_14px_-4px_rgba(79,70,229,0.12),0_1px_3px_rgba(15,23,42,0.05)] transition-shadow duration-150 hover:shadow-[0_8px_20px_-6px_rgba(79,70,229,0.18)]">
             <p className={cn(TYPE.metaLabel, 'text-indigo-950/75')}>
-              {myDirectActiveVideos > 0
-                ? 'My Videos to Edit'
-                : myAudioPendingTotal > 0
-                  ? 'Audio Pending'
-                  : 'Active Videos Left'}
+              {activeMetric.label}
             </p>
             <p className="mt-1.5 text-2xl font-bold tabular-nums text-indigo-900">
-              {myDirectActiveVideos > 0
-                ? myDirectActiveVideos
-                : myAudioPendingTotal > 0
-                  ? myAudioPendingTotal
-                  : allOngoingVideosLeft}
+              {activeMetric.value}
             </p>
-            <p className="mt-1 text-xs text-slate-600">
-              {myDirectActiveVideos > 0
-                ? `${allOngoingVideosLeft} total unfinished across assigned projects`
-                : myAudioPendingTotal > 0
-                  ? `Across ${audioQueueItems.length} ${audioQueueItems.length === 1 ? 'project' : 'projects'} waiting on audio`
-                  : 'Unfinished videos across assigned projects'}
-            </p>
+            <p className="mt-1 text-xs text-slate-600">{activeMetric.sub}</p>
           </div>
 
           <div
@@ -598,7 +694,11 @@ export default async function MyProjectsPage({
               </span>
             </p>
             <p className="mt-1 text-xs text-slate-600">
-              {completedVideosCount} videos approved
+              {completedDeliverablesCount > 0 && completedVideosCount > 0
+                ? `${completedVideosCount} videos · ${completedDeliverablesCount} deliverables done`
+                : completedDeliverablesCount > 0 || (isNonVideoSpecialty && completedVideosCount === 0)
+                  ? `${completedDeliverablesCount} ${completedDeliverablesCount === 1 ? 'deliverable' : 'deliverables'} completed`
+                  : `${completedVideosCount} videos approved`}
             </p>
           </div>
         </section>

@@ -12,6 +12,7 @@ import {
   Eye,
   FileBarChart2,
   Film,
+  Layers,
   Search,
   Users,
   X,
@@ -44,6 +45,15 @@ export type WorkloadVideoSummary = {
   hasRevision: boolean;
 };
 
+export type WorkloadDeliverableSummary = {
+  id: number;
+  title: string;
+  deliverableType: string;
+  status: string;
+  isMine: boolean;
+  hasRevision: boolean;
+};
+
 export type WorkloadProjectItem = {
   projectId: number;
   courseName: string;
@@ -58,11 +68,15 @@ export type WorkloadProjectItem = {
   totalVideos: number;
   doneVideos: number;
   remainingVideos: number;
+  totalDeliverables: number;
+  doneDeliverables: number;
+  remainingDeliverables: number;
   myEditedRemaining: number;
   myEditedTotal: number;
   revisionCount: number;
   reviewCount: number;
   videos: WorkloadVideoSummary[];
+  deliverables: WorkloadDeliverableSummary[];
 };
 
 export type WorkloadMember = {
@@ -71,11 +85,14 @@ export type WorkloadMember = {
   role: string;
   defaultSpecialty: string | null;
   isVideoEditor: boolean;
+  primaryMetricLabel: string;
+  primaryMetricCount: number;
   loadTier: 'available' | 'active' | 'heavy';
   loadScore: number;
   ongoingCount: number;
   editorRemainingVideos: number;
   supportRemainingVideos: number;
+  remainingDeliverables: number;
   totalRemainingVideos: number;
   revisionVideos: number;
   reviewVideos: number;
@@ -244,7 +261,7 @@ export default function WorkloadList({
                 <span>{tab.label}</span>
                 <span
                   className={cn(
-                    'rounded-full px-1.5 py-0.5 text-[10px] font-bold tabular-nums leading-none',
+                    'inline-flex h-[18px] min-w-[18px] items-center justify-center rounded-full px-1.5 text-[10px] font-bold tabular-nums leading-none',
                     active ? 'bg-white text-[color:var(--brand-ink)]' : 'bg-slate-100 text-slate-600',
                   )}
                 >
@@ -318,15 +335,11 @@ export default function WorkloadList({
                 {(() => {
                   const sectionMaxRemaining = Math.max(
                     1,
-                    ...section.items.map(m =>
-                      m.isVideoEditor ? m.editorRemainingVideos : m.supportRemainingVideos,
-                    ),
+                    ...section.items.map(m => m.primaryMetricCount),
                   );
                   return section.items.map(member => {
                     const theme = roleTheme(member.role);
-                    const displayedRemaining = member.isVideoEditor
-                      ? member.editorRemainingVideos
-                      : member.supportRemainingVideos;
+                    const displayedRemaining = member.primaryMetricCount;
                     const loadBarPct =
                       displayedRemaining > 0
                         ? Math.max(6, Math.round((displayedRemaining / sectionMaxRemaining) * 100))
@@ -401,7 +414,7 @@ export default function WorkloadList({
                             {displayedRemaining}
                           </p>
                           <p className="text-[11px] font-medium text-slate-500">
-                            Videos left
+                            {member.primaryMetricLabel}
                           </p>
                           <div className="mx-auto mt-1.5 h-1 w-14 overflow-hidden rounded-full bg-slate-100">
                             {loadBarPct > 0 && (
@@ -456,11 +469,14 @@ export default function WorkloadList({
                               </>
                             ) : (
                               <>
-                                <p className="text-sm font-semibold text-slate-700">
-                                  No ongoing projects
+                                <CheckCircle2 className="h-5 w-5 text-emerald-600" />
+                                <p className="mt-1.5 text-sm font-semibold text-slate-800">
+                                  {member.defaultSpecialty
+                                    ? `Available (${member.defaultSpecialty})`
+                                    : 'Available'}
                                 </p>
                                 <p className="mt-0.5 text-xs text-slate-500">
-                                  0 active assignments in this scope
+                                  0 ongoing projects in this scope
                                 </p>
                               </>
                             )}
@@ -471,10 +487,10 @@ export default function WorkloadList({
                             const isExpanded = expandedKeys.has(key);
                             const catCfg = getCategoryConfig(proj.category);
                             const tone = deadlineTone(proj.daysLeft);
+                            const totalItems = proj.totalVideos + proj.totalDeliverables;
+                            const doneItems = proj.doneVideos + proj.doneDeliverables;
                             const pct =
-                              proj.totalVideos > 0
-                                ? Math.round((proj.doneVideos / proj.totalVideos) * 100)
-                                : 0;
+                              totalItems > 0 ? Math.round((doneItems / totalItems) * 100) : 0;
 
                             return (
                               <div
@@ -518,9 +534,9 @@ export default function WorkloadList({
                                     </div>
 
                                     <div className="flex shrink-0 items-center gap-1.5">
-                                      {proj.totalVideos > 0 ? (
+                                      {totalItems > 0 ? (
                                         <span className="rounded-md border border-slate-200 bg-slate-50 px-1.5 py-0.5 text-[11px] font-semibold tabular-nums text-slate-700">
-                                          {proj.doneVideos}/{proj.totalVideos}
+                                          {doneItems}/{totalItems}
                                         </span>
                                       ) : (
                                         <span
@@ -540,11 +556,16 @@ export default function WorkloadList({
                                     </div>
                                   </div>
 
-                                  {/* Mini Progress Bar (for video projects) */}
-                                  {proj.totalVideos > 0 && (
+                                  {/* Mini Progress Bar (for videos and/or deliverables) */}
+                                  {totalItems > 0 && (
                                     <div className="mt-2.5 h-1.5 w-full overflow-hidden rounded-full bg-slate-100">
                                       <div
-                                        className="h-full rounded-full bg-[var(--brand)] transition-all"
+                                        className={cn(
+                                          'h-full rounded-full transition-all',
+                                          proj.totalVideos === 0 && proj.totalDeliverables > 0
+                                            ? 'bg-violet-500'
+                                            : 'bg-[var(--brand)]',
+                                        )}
                                         style={{ width: `${pct}%` }}
                                       />
                                     </div>
@@ -555,12 +576,14 @@ export default function WorkloadList({
                                     {proj.deadlineKind === 'all_items_done' ? (
                                       <span className="inline-flex items-center gap-1 font-semibold text-emerald-700">
                                         <CheckCircle2 className="h-3 w-3 shrink-0" />
-                                        All videos done · awaiting feedback
+                                        {proj.totalVideos === 0 && proj.totalDeliverables > 0
+                                          ? 'All deliverables done · ready to close'
+                                          : 'All items done · awaiting feedback'}
                                       </span>
                                     ) : proj.deadlineKind === 'waiting_lecturer' ? (
                                       <span className="inline-flex items-center gap-1 font-semibold text-blue-700">
                                         <CheckCircle2 className="h-3 w-3 shrink-0" />
-                                        Delivered · waiting on lecturer
+                                        Delivered · waiting on client review
                                       </span>
                                     ) : (
                                       <span
@@ -600,14 +623,36 @@ export default function WorkloadList({
                                   </div>
                                 </div>
 
-                                {/* Expanded Video Checklist */}
+                                {/* Expanded Video & Deliverable Checklist */}
                                 {isExpanded && (
                                   <div className="border-t border-slate-100 bg-slate-50/70 px-3 py-2.5">
-                                    {proj.videos.length > 0 ? (
+                                    {proj.videos.length > 0 || proj.deliverables.length > 0 ? (
                                       <ul className="space-y-1.5">
+                                        {proj.deliverables.map(d => (
+                                          <li
+                                            key={`del-${d.id}`}
+                                            className="flex items-center justify-between gap-2 text-xs"
+                                          >
+                                            <span className="flex min-w-0 items-center gap-1.5 text-slate-700">
+                                              <Layers className="h-3 w-3 shrink-0 text-violet-500" />
+                                              <span className="truncate" title={d.title}>
+                                                {d.title}
+                                              </span>
+                                              {d.hasRevision && (
+                                                <span className="shrink-0 rounded bg-amber-100 px-1 text-[10px] font-semibold text-amber-800">
+                                                  Rev
+                                                </span>
+                                              )}
+                                            </span>
+                                            <StatusBadge
+                                              status={d.status}
+                                              className="shrink-0 text-[10px]"
+                                            />
+                                          </li>
+                                        ))}
                                         {proj.videos.map(v => (
                                           <li
-                                            key={v.id}
+                                            key={`vid-${v.id}`}
                                             className="flex items-center justify-between gap-2 text-xs"
                                           >
                                             <span className="flex min-w-0 items-center gap-1.5 text-slate-700">
@@ -630,7 +675,7 @@ export default function WorkloadList({
                                       </ul>
                                     ) : (
                                       <p className="text-xs text-slate-500">
-                                        Tracked at project level (no video files).
+                                        Tracked at project level (no individual items yet).
                                       </p>
                                     )}
 
