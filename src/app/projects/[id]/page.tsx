@@ -23,7 +23,7 @@ import {
 } from 'lucide-react';
 import EditProjectDetails from './EditProjectDetails';
 import VideoList from './VideoList';
-import VideoSectionShell from './VideoSectionShell';
+import ProjectWorkSections from './ProjectWorkSections';
 import DeliverableList from './DeliverableList';
 import AssignedTeam from './AssignedTeam';
 import FeedbackManager from './FeedbackManager';
@@ -689,37 +689,42 @@ export default async function ProjectDetailPage({
               masterLists={masterLists}
               userRole={userProfile?.role || ''}
             />
-            {showDeliverablesSection && (
-              <DeliverableList
-                projectId={project.id}
-                projectCategory={category}
-                projectDueDate={project.due_date}
-                deliverables={deliverables}
-                profiles={profiles || []}
-                adminDesignTypes={designTypes}
-                projectDesignTypes={(project as ProjectType).design_types ?? null}
-                defaultAssigneeId={defaultDeliverableAssigneeId}
-                currentUserId={user?.id ?? null}
-                tableAvailable={deliverablesTableAvailable}
-              />
-            )}
-            <VideoSectionShell
-              defaultOpen={showVideosByDefault}
+            <ProjectWorkSections
               categoryLabel={categoryCfg.label}
-            >
-              <VideoList
-                videos={videos}
-                projectId={project.id}
-                projectDueDate={project.due_date}
-                projectCategory={category}
-                workScope={workScope}
-                profiles={profiles || []}
-                assignments={project.project_assignments || []}
-                currentUserId={user?.id ?? null}
-                currentUserRole={userProfile?.role ?? null}
-                initialFilterMine={initialFilterMine}
-              />
-            </VideoSectionShell>
+              projectCategory={category}
+              defaultShowVideos={showVideosByDefault}
+              defaultShowDeliverables={showDeliverablesSection}
+              hasVideos={videos.length > 0}
+              hasDeliverables={deliverables.length > 0}
+              deliverablesNode={
+                <DeliverableList
+                  projectId={project.id}
+                  projectCategory={category}
+                  projectDueDate={project.due_date}
+                  deliverables={deliverables}
+                  profiles={profiles || []}
+                  adminDesignTypes={designTypes}
+                  projectDesignTypes={(project as ProjectType).design_types ?? null}
+                  defaultAssigneeId={defaultDeliverableAssigneeId}
+                  currentUserId={user?.id ?? null}
+                  tableAvailable={deliverablesTableAvailable}
+                />
+              }
+              videosNode={
+                <VideoList
+                  videos={videos}
+                  projectId={project.id}
+                  projectDueDate={project.due_date}
+                  projectCategory={category}
+                  workScope={workScope}
+                  profiles={profiles || []}
+                  assignments={project.project_assignments || []}
+                  currentUserId={user?.id ?? null}
+                  currentUserRole={userProfile?.role ?? null}
+                  initialFilterMine={initialFilterMine}
+                />
+              }
+            />
           </div>
 
           <aside className="space-y-6 lg:col-span-4">

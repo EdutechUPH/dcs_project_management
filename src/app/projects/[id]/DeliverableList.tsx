@@ -468,74 +468,148 @@ export default function DeliverableList({
               </div>
             )}
 
-            {/* Quick-add form */}
+            {/* Quick-add composer on a distinct cool-slate tray so white inputs pop cleanly */}
             <form
               onSubmit={handleAdd}
-              className="mb-5 grid grid-cols-1 gap-2.5 rounded-xl border border-slate-200/90 bg-slate-50/80 p-3.5 sm:grid-cols-12"
+              className="mb-5 overflow-hidden rounded-xl border border-slate-300/85 bg-slate-100/90 shadow-2xs"
             >
-              <input
-                type="text"
-                value={newTitle}
-                onChange={e => setNewTitle(e.target.value)}
-                placeholder={titlePlaceholder}
-                className={cn(FIELD_INPUT_CLASS, 'bg-white py-2 text-sm sm:col-span-5')}
-                required
-              />
-              <select
-                value={newType}
-                onChange={e => setNewType(e.target.value)}
-                aria-label="Deliverable type"
-                className={cn(FIELD_INPUT_CLASS, 'bg-white py-2 text-sm sm:col-span-3')}
-              >
-                {typeOptions.map(t => (
-                  <option key={t} value={t}>
-                    {t}
-                  </option>
-                ))}
-              </select>
-              <select
-                value={newAssigneeId}
-                onChange={e => setNewAssigneeId(e.target.value)}
-                aria-label="Assignee"
-                className={cn(FIELD_INPUT_CLASS, 'bg-white py-2 text-sm sm:col-span-2')}
-              >
-                <option value="">Unassigned</option>
-                {activeProfiles.map(p => (
-                  <option key={p.id} value={p.id}>
-                    {p.full_name}
-                  </option>
-                ))}
-              </select>
-              <input
-                type="date"
-                value={newDueDate}
-                onChange={e => setNewDueDate(e.target.value)}
-                aria-label="Due date"
-                title="Optional per-deliverable deadline (blank = inherit project deadline)"
-                className={cn(FIELD_INPUT_CLASS, 'bg-white px-2.5 py-2 text-xs sm:col-span-2')}
-              />
-              <input
-                type="url"
-                value={newAssetUrl}
-                onChange={e => setNewAssetUrl(e.target.value)}
-                placeholder="Optional asset link (Figma, Canva, Google Drive)…"
-                className={cn(FIELD_INPUT_CLASS, 'bg-white py-2 text-xs sm:col-span-9')}
-              />
-              <div className="flex items-center justify-end sm:col-span-3">
-                <button
-                  type="submit"
-                  disabled={isPending || !newTitle.trim()}
-                  className={cn(BRAND_BUTTON_CLASS, 'w-full justify-center px-3.5 py-2 text-xs')}
-                >
-                  <Plus className="h-3.5 w-3.5" />
-                  {isPending ? 'Saving…' : 'Add Deliverable'}
-                </button>
+              <div className="flex items-center justify-between border-b border-slate-200/90 bg-slate-200/45 px-4 py-2">
+                <span className="text-[11px] font-bold uppercase tracking-wider text-slate-600">
+                  Add New Deliverable
+                </span>
+                <span className="text-[11px] text-slate-500">
+                  Blank due date inherits project deadline
+                </span>
+              </div>
+
+              <div className="space-y-3 p-4">
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-12">
+                  <div className="sm:col-span-7">
+                    <label
+                      htmlFor="new-deliverable-title"
+                      className="mb-1 block text-[11px] font-semibold uppercase tracking-wide text-slate-600"
+                    >
+                      Deliverable Title <span className="text-rose-500">*</span>
+                    </label>
+                    <input
+                      id="new-deliverable-title"
+                      type="text"
+                      value={newTitle}
+                      onChange={e => setNewTitle(e.target.value)}
+                      placeholder={titlePlaceholder}
+                      className={cn(
+                        FIELD_INPUT_CLASS,
+                        'h-9 border-slate-300 bg-white py-1.5 text-sm shadow-2xs',
+                      )}
+                      required
+                    />
+                  </div>
+                  <div className="sm:col-span-5">
+                    <label
+                      htmlFor="new-deliverable-type"
+                      className="mb-1 block text-[11px] font-semibold uppercase tracking-wide text-slate-600"
+                    >
+                      Type
+                    </label>
+                    <select
+                      id="new-deliverable-type"
+                      value={newType}
+                      onChange={e => setNewType(e.target.value)}
+                      className={cn(
+                        FIELD_INPUT_CLASS,
+                        'h-9 border-slate-300 bg-white py-1.5 text-sm shadow-2xs',
+                      )}
+                    >
+                      {typeOptions.map(t => (
+                        <option key={t} value={t}>
+                          {t}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-12">
+                  <div className="sm:col-span-4">
+                    <label
+                      htmlFor="new-deliverable-owner"
+                      className="mb-1 block text-[11px] font-semibold uppercase tracking-wide text-slate-600"
+                    >
+                      Owner
+                    </label>
+                    <select
+                      id="new-deliverable-owner"
+                      value={newAssigneeId}
+                      onChange={e => setNewAssigneeId(e.target.value)}
+                      className={cn(
+                        FIELD_INPUT_CLASS,
+                        'h-9 border-slate-300 bg-white py-1.5 text-sm shadow-2xs',
+                      )}
+                    >
+                      <option value="">Unassigned</option>
+                      {activeProfiles.map(p => (
+                        <option key={p.id} value={p.id}>
+                          {p.full_name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div className="sm:col-span-3">
+                    <label
+                      htmlFor="new-deliverable-due"
+                      className="mb-1 block text-[11px] font-semibold uppercase tracking-wide text-slate-600"
+                    >
+                      Due Date
+                    </label>
+                    <input
+                      id="new-deliverable-due"
+                      type="date"
+                      value={newDueDate}
+                      onChange={e => setNewDueDate(e.target.value)}
+                      title="Optional per-deliverable deadline (blank = inherit project deadline)"
+                      className={cn(
+                        FIELD_INPUT_CLASS,
+                        'h-9 border-slate-300 bg-white px-2.5 py-1.5 text-xs shadow-2xs',
+                      )}
+                    />
+                  </div>
+                  <div className="sm:col-span-5">
+                    <label
+                      htmlFor="new-deliverable-url"
+                      className="mb-1 block text-[11px] font-semibold uppercase tracking-wide text-slate-600"
+                    >
+                      Asset Link <span className="font-normal normal-case text-slate-400">(optional)</span>
+                    </label>
+                    <input
+                      id="new-deliverable-url"
+                      type="url"
+                      value={newAssetUrl}
+                      onChange={e => setNewAssetUrl(e.target.value)}
+                      placeholder="Figma, Canva, or Google Drive URL…"
+                      className={cn(
+                        FIELD_INPUT_CLASS,
+                        'h-9 border-slate-300 bg-white py-1.5 text-xs shadow-2xs',
+                      )}
+                    />
+                  </div>
+                </div>
+
+                <div className="flex justify-end border-t border-slate-200/80 pt-3">
+                  <button
+                    type="submit"
+                    disabled={isPending || !newTitle.trim()}
+                    className={cn(BRAND_BUTTON_CLASS, 'px-4 py-2 text-xs')}
+                  >
+                    <Plus className="h-3.5 w-3.5" />
+                    {isPending ? 'Saving…' : 'Add Deliverable'}
+                  </button>
+                </div>
               </div>
             </form>
 
-            {/* Deliverables list */}
+            {/* Deliverables list inside a cool-slate tray so white cards have clear separation */}
             {displayedDeliverables.length === 0 ? (
-              <div className="flex flex-col items-center justify-center rounded-xl border-2 border-dashed border-slate-200 bg-slate-50/60 px-6 py-8 text-center">
+              <div className="flex flex-col items-center justify-center rounded-xl border-2 border-dashed border-slate-300/80 bg-slate-100/60 px-6 py-8 text-center">
                 <Layers className="mb-2 h-6 w-6 text-slate-400" />
                 <p className="text-sm font-semibold text-slate-800">
                   {filterMine ? 'No deliverables assigned to you' : 'No deliverables logged yet'}
@@ -547,9 +621,10 @@ export default function DeliverableList({
                 </p>
               </div>
             ) : (
-              <div className="space-y-2.5">
+              <div className="space-y-2.5 rounded-xl border border-slate-200/95 bg-slate-100/80 p-2.5">
                 {displayedDeliverables.map((item, idx) => {
                   const fullIdx = deliverables.findIndex(d => d.id === item.id);
+                  const rowNum = String((fullIdx >= 0 ? fullIdx : idx) + 1).padStart(2, '0');
                   const assigneeName = item.assignee_id
                     ? profileNameById.get(item.assignee_id) ?? 'Unknown'
                     : null;
@@ -566,66 +641,137 @@ export default function DeliverableList({
                     return (
                       <div
                         key={item.id}
-                        className="space-y-3 rounded-xl border border-[var(--brand-border)] bg-white p-4 shadow-sm"
+                        className="overflow-hidden rounded-xl border-2 border-[var(--brand)]/55 bg-blue-50/75 shadow-md ring-2 ring-[var(--brand-ring)]/40"
                       >
-                        <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
-                          <input
-                            type="text"
-                            value={editDraft.title}
-                            onChange={e => setEditDraft(d => ({ ...d, title: e.target.value }))}
-                            className={cn(FIELD_INPUT_CLASS, 'bg-white py-1.5 text-sm sm:col-span-2')}
-                            placeholder="Deliverable title"
-                          />
-                          <select
-                            value={editDraft.deliverable_type}
-                            onChange={e =>
-                              setEditDraft(d => ({ ...d, deliverable_type: e.target.value }))
-                            }
-                            className={cn(FIELD_INPUT_CLASS, 'bg-white py-1.5 text-sm')}
+                        <div className="flex items-center justify-between border-b border-blue-200/80 bg-blue-100/75 px-4 py-2.5">
+                          <div className="flex items-center gap-2 text-xs font-semibold text-[color:var(--brand-ink)]">
+                            <Pencil className="h-3.5 w-3.5" />
+                            <span>
+                              Editing #{rowNum} · {item.title}
+                            </span>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => setEditingId(null)}
+                            aria-label="Close edit form"
+                            className="inline-flex h-6 w-6 cursor-pointer items-center justify-center rounded-md text-slate-500 transition-colors hover:bg-white/80 hover:text-slate-800"
                           >
-                            {typeOptions.map(t => (
-                              <option key={t} value={t}>
-                                {t}
-                              </option>
-                            ))}
-                          </select>
+                            <X className="h-3.5 w-3.5" />
+                          </button>
                         </div>
-                        <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-                          <select
-                            value={editDraft.assignee_id}
-                            onChange={e =>
-                              setEditDraft(d => ({ ...d, assignee_id: e.target.value }))
-                            }
-                            className={cn(FIELD_INPUT_CLASS, 'bg-white py-1.5 text-sm')}
-                          >
-                            <option value="">Unassigned</option>
-                            {profiles.map(p => (
-                              <option key={p.id} value={p.id}>
-                                {p.full_name}
-                              </option>
-                            ))}
-                          </select>
-                          <input
-                            type="url"
-                            value={editDraft.asset_url}
-                            onChange={e => setEditDraft(d => ({ ...d, asset_url: e.target.value }))}
-                            placeholder="Asset / Drive / Figma / Canva URL (optional)"
-                            className={cn(FIELD_INPUT_CLASS, 'bg-white py-1.5 text-sm')}
-                          />
+
+                        <div className="space-y-3.5 p-4">
+                          <div className="grid grid-cols-1 gap-3 sm:grid-cols-12">
+                            <div className="sm:col-span-7">
+                              <label className="mb-1 block text-[11px] font-semibold uppercase tracking-wide text-slate-600">
+                                Deliverable Title <span className="text-rose-500">*</span>
+                              </label>
+                              <input
+                                type="text"
+                                value={editDraft.title}
+                                onChange={e => setEditDraft(d => ({ ...d, title: e.target.value }))}
+                                className={cn(
+                                  FIELD_INPUT_CLASS,
+                                  'h-9 border-slate-300 bg-white py-1.5 text-sm shadow-2xs',
+                                )}
+                                placeholder="Deliverable title"
+                              />
+                            </div>
+                            <div className="sm:col-span-5">
+                              <label className="mb-1 block text-[11px] font-semibold uppercase tracking-wide text-slate-600">
+                                Type
+                              </label>
+                              <select
+                                value={editDraft.deliverable_type}
+                                onChange={e =>
+                                  setEditDraft(d => ({ ...d, deliverable_type: e.target.value }))
+                                }
+                                className={cn(
+                                  FIELD_INPUT_CLASS,
+                                  'h-9 border-slate-300 bg-white py-1.5 text-sm shadow-2xs',
+                                )}
+                              >
+                                {typeOptions.map(t => (
+                                  <option key={t} value={t}>
+                                    {t}
+                                  </option>
+                                ))}
+                              </select>
+                            </div>
+                          </div>
+
+                          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                            <div>
+                              <label className="mb-1 block text-[11px] font-semibold uppercase tracking-wide text-slate-600">
+                                Owner
+                              </label>
+                              <select
+                                value={editDraft.assignee_id}
+                                onChange={e =>
+                                  setEditDraft(d => ({ ...d, assignee_id: e.target.value }))
+                                }
+                                className={cn(
+                                  FIELD_INPUT_CLASS,
+                                  'h-9 border-slate-300 bg-white py-1.5 text-sm shadow-2xs',
+                                )}
+                              >
+                                <option value="">Unassigned</option>
+                                {profiles.map(p => (
+                                  <option key={p.id} value={p.id}>
+                                    {p.full_name}
+                                  </option>
+                                ))}
+                              </select>
+                            </div>
+                            <div>
+                              <label className="mb-1 block text-[11px] font-semibold uppercase tracking-wide text-slate-600">
+                                Asset Link{' '}
+                                <span className="font-normal normal-case text-slate-400">
+                                  (optional)
+                                </span>
+                              </label>
+                              <input
+                                type="url"
+                                value={editDraft.asset_url}
+                                onChange={e =>
+                                  setEditDraft(d => ({ ...d, asset_url: e.target.value }))
+                                }
+                                placeholder="Drive, Figma, or Canva URL"
+                                className={cn(
+                                  FIELD_INPUT_CLASS,
+                                  'h-9 border-slate-300 bg-white py-1.5 text-sm shadow-2xs',
+                                )}
+                              />
+                            </div>
+                          </div>
+
+                          <div>
+                            <label className="mb-1 block text-[11px] font-semibold uppercase tracking-wide text-slate-600">
+                              Specs / Notes{' '}
+                              <span className="font-normal normal-case text-slate-400">
+                                (optional)
+                              </span>
+                            </label>
+                            <textarea
+                              rows={2}
+                              value={editDraft.notes}
+                              onChange={e => setEditDraft(d => ({ ...d, notes: e.target.value }))}
+                              placeholder="Dimensions, copy details, or revision context…"
+                              className={cn(
+                                FIELD_INPUT_CLASS,
+                                'border-slate-300 bg-white py-2 text-sm shadow-2xs',
+                              )}
+                            />
+                          </div>
                         </div>
-                        <textarea
-                          rows={2}
-                          value={editDraft.notes}
-                          onChange={e => setEditDraft(d => ({ ...d, notes: e.target.value }))}
-                          placeholder="Specs or notes (optional)"
-                          className={cn(FIELD_INPUT_CLASS, 'bg-white py-1.5 text-sm')}
-                        />
-                        <div className="flex justify-end gap-2">
+
+                        <div className="flex items-center justify-end gap-2 border-t border-blue-200/80 bg-white/80 px-4 py-2.5">
                           <Button
                             type="button"
                             size="sm"
-                            variant="ghost"
+                            variant="outline"
                             onClick={() => setEditingId(null)}
+                            className="h-8 cursor-pointer border-slate-300 bg-white text-slate-700 hover:bg-slate-50"
                           >
                             <X className="mr-1 h-3.5 w-3.5" />
                             Cancel
@@ -635,9 +781,9 @@ export default function DeliverableList({
                             size="sm"
                             disabled={isPending || !editDraft.title.trim()}
                             onClick={() => handleSaveEdit(item.id)}
-                            className="bg-[var(--brand)] text-white hover:bg-[var(--brand-hover)]"
+                            className="h-8 cursor-pointer bg-[var(--brand)] px-4 text-white hover:bg-[var(--brand-hover)]"
                           >
-                            Save
+                            Save Changes
                           </Button>
                         </div>
                       </div>
@@ -648,264 +794,274 @@ export default function DeliverableList({
                     <div
                       key={item.id}
                       className={cn(
-                        'rounded-xl border bg-white p-3.5 transition-all hover:border-slate-300',
-                        hasRevision ? 'border-amber-300/90 bg-amber-50/25' : 'border-slate-200/90',
+                        'flex gap-3.5 rounded-xl border bg-white px-4 py-3.5 shadow-[0_1px_2px_rgba(15,23,42,0.05)] transition-all hover:border-slate-300 hover:shadow-xs',
+                        hasRevision
+                          ? 'border-amber-300 bg-amber-50/30'
+                          : 'border-slate-300/80',
                       )}
                     >
-                      <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-                        <div className="min-w-0 flex-1">
-                          <div className="flex flex-wrap items-center gap-2">
-                            <span className="font-mono text-[11px] font-semibold text-slate-400">
-                              {String((fullIdx >= 0 ? fullIdx : idx) + 1).padStart(2, '0')}
-                            </span>
-                            <p className="text-[14px] font-semibold text-slate-900 [overflow-wrap:anywhere]">
-                              {item.title}
-                            </p>
-                            <span className="rounded-full border border-violet-200 bg-violet-50 px-2 py-0.25 text-[11px] font-medium text-violet-700">
-                              {item.deliverable_type}
-                            </span>
-                            {item.asset_url && (
-                              <a
-                                href={item.asset_url}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                className="inline-flex items-center gap-1 rounded-md border border-[var(--brand-border)] bg-[var(--brand-soft)] px-2 py-0.5 text-[11px] font-semibold text-[color:var(--brand-ink)] transition-colors hover:bg-blue-100/80"
-                                title="Open deliverable asset"
+                      {/* Left order rail (matches VideoList) */}
+                      <div className="flex shrink-0 flex-col items-center justify-center gap-0.5 border-r border-slate-200/90 pr-3">
+                        <span className="font-mono text-[11px] font-bold text-slate-500">
+                          {rowNum}
+                        </span>
+                        {!filterMine && deliverables.length > 1 && (
+                          <div className="flex flex-col">
+                            <button
+                              type="button"
+                              disabled={isPending || fullIdx <= 0}
+                              onClick={() => handleMove(item.id, 'up')}
+                              title="Move up"
+                              className="cursor-pointer rounded p-0.5 text-slate-400 transition-colors hover:bg-slate-100 hover:text-slate-700 disabled:cursor-not-allowed disabled:opacity-25"
+                            >
+                              <ArrowUp className="h-3.5 w-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              disabled={isPending || fullIdx >= deliverables.length - 1}
+                              onClick={() => handleMove(item.id, 'down')}
+                              title="Move down"
+                              className="cursor-pointer rounded p-0.5 text-slate-400 transition-colors hover:bg-slate-100 hover:text-slate-700 disabled:cursor-not-allowed disabled:opacity-25"
+                            >
+                              <ArrowDown className="h-3.5 w-3.5" />
+                            </button>
+                          </div>
+                        )}
+                      </div>
+
+                      {/* Main card content */}
+                      <div className="min-w-0 flex-1">
+                        <div className="flex flex-col gap-2.5 sm:flex-row sm:items-start sm:justify-between">
+                          <div className="min-w-0 flex-1">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <p className="text-[14.5px] font-semibold text-slate-900 [overflow-wrap:anywhere]">
+                                {item.title}
+                              </p>
+                              <span className="rounded-full border border-violet-200 bg-violet-50 px-2.5 py-0.5 text-[11px] font-semibold text-violet-700">
+                                {item.deliverable_type}
+                              </span>
+                              {item.asset_url && (
+                                <a
+                                  href={item.asset_url}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="inline-flex items-center gap-1 rounded-md border border-[var(--brand-border)] bg-[var(--brand-soft)] px-2 py-0.5 text-[11px] font-semibold text-[color:var(--brand-ink)] transition-colors hover:bg-blue-100/80"
+                                  title="Open deliverable asset"
+                                >
+                                  Open asset
+                                  <ExternalLink className="h-3 w-3" />
+                                </a>
+                              )}
+                            </div>
+
+                            <div className="mt-2 flex flex-wrap items-center gap-x-3.5 gap-y-1 text-xs text-slate-600">
+                              <span className="inline-flex items-center gap-1.5">
+                                <User className="h-3.5 w-3.5 text-slate-400" />
+                                {assigneeName ?? (
+                                  <span className="italic text-slate-400">Unassigned</span>
+                                )}
+                              </span>
+
+                              <Popover
+                                open={openDateId === item.id}
+                                onOpenChange={open => {
+                                  if (open) {
+                                    setOpenDateId(item.id);
+                                    setInlineDateVal(toDateInput(item.due_date));
+                                  } else {
+                                    setOpenDateId(null);
+                                  }
+                                }}
                               >
-                                Open asset
-                                <ExternalLink className="h-3 w-3" />
-                              </a>
+                                <PopoverTrigger asChild>
+                                  <button
+                                    type="button"
+                                    className={cn(
+                                      '-mx-1 inline-flex cursor-pointer items-center gap-1.5 rounded-md px-1.5 py-0.5 transition-colors hover:bg-slate-100',
+                                      isOverdue
+                                        ? 'font-semibold text-red-600'
+                                        : isWaitingReview
+                                          ? 'text-blue-700'
+                                          : 'text-slate-600',
+                                    )}
+                                  >
+                                    <Calendar className="h-3.5 w-3.5 text-slate-400" />
+                                    {deadline ? (
+                                      <>
+                                        Due {formatDateShort(deadline)}
+                                        {!ownDeadline && (
+                                          <span className="text-slate-400">(project)</span>
+                                        )}
+                                        {isWaitingReview ? (
+                                          <span className="font-medium text-blue-600">
+                                            · in review
+                                          </span>
+                                        ) : remaining != null ? (
+                                          <span
+                                            className={cn(
+                                              isOverdue
+                                                ? 'text-red-600'
+                                                : remaining <= 7
+                                                  ? 'font-medium text-amber-700'
+                                                  : 'text-slate-500',
+                                            )}
+                                          >
+                                            · {deadlineLabel(remaining)}
+                                          </span>
+                                        ) : null}
+                                      </>
+                                    ) : (
+                                      <span className="text-slate-400">Set due date</span>
+                                    )}
+                                  </button>
+                                </PopoverTrigger>
+                                <PopoverContent align="start" className="w-64 p-3">
+                                  <div className="space-y-2.5">
+                                    <div className="flex items-center justify-between">
+                                      <span className="text-xs font-semibold text-slate-800">
+                                        Deliverable deadline
+                                      </span>
+                                      {ownDeadline && (
+                                        <button
+                                          type="button"
+                                          disabled={isPending}
+                                          onClick={() => handleSaveInlineDate(item.id, null)}
+                                          className="inline-flex cursor-pointer items-center gap-1 text-[11px] font-medium text-slate-500 hover:text-slate-900"
+                                        >
+                                          <RotateCcw className="h-3 w-3" />
+                                          Inherit project
+                                        </button>
+                                      )}
+                                    </div>
+                                    <input
+                                      type="date"
+                                      value={inlineDateVal}
+                                      onChange={e => setInlineDateVal(e.target.value)}
+                                      className="w-full rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-900 focus:border-[var(--brand)] focus:outline-none"
+                                    />
+                                    <div className="flex justify-end">
+                                      <Button
+                                        size="sm"
+                                        disabled={isPending}
+                                        onClick={() =>
+                                          handleSaveInlineDate(
+                                            item.id,
+                                            inlineDateVal.trim() ? inlineDateVal.trim() : null,
+                                          )
+                                        }
+                                        className="h-7 bg-[var(--brand)] px-2.5 text-xs text-white hover:bg-[var(--brand-hover)]"
+                                      >
+                                        Save
+                                      </Button>
+                                    </div>
+                                  </div>
+                                </PopoverContent>
+                              </Popover>
+
+                              {item.delivered_at && (
+                                <span className="inline-flex items-center gap-1 text-slate-500">
+                                  <Send className="h-3 w-3 text-slate-400" />
+                                  Delivered {formatDateShort(item.delivered_at)}
+                                </span>
+                              )}
+
+                              {item.status === 'Done' && (
+                                <span className="inline-flex items-center gap-1 font-semibold text-emerald-700">
+                                  <CheckCircle2 className="h-3.5 w-3.5" />
+                                  Done
+                                </span>
+                              )}
+                            </div>
+
+                            {item.notes && (
+                              <p className="mt-2 rounded-lg border border-slate-200/80 bg-slate-50 px-2.5 py-1.5 text-xs text-slate-600">
+                                {item.notes}
+                              </p>
                             )}
                           </div>
 
-                          <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-600">
-                            <span className="inline-flex items-center gap-1">
-                              <User className="h-3.5 w-3.5 text-slate-400" />
-                              {assigneeName ?? (
-                                <span className="italic text-slate-400">Unassigned</span>
-                              )}
-                            </span>
-
+                          {/* Right actions: status popover + edit + delete */}
+                          <div className="flex shrink-0 items-center gap-1.5">
                             <Popover
-                              open={openDateId === item.id}
-                              onOpenChange={open => {
-                                if (open) {
-                                  setOpenDateId(item.id);
-                                  setInlineDateVal(toDateInput(item.due_date));
-                                } else {
-                                  setOpenDateId(null);
-                                }
-                              }}
+                              open={openStatusId === item.id}
+                              onOpenChange={open => setOpenStatusId(open ? item.id : null)}
                             >
                               <PopoverTrigger asChild>
                                 <button
                                   type="button"
+                                  disabled={isPending}
                                   className={cn(
-                                    '-mx-1 inline-flex cursor-pointer items-center gap-1 rounded-md px-1.5 py-0.5 transition-colors hover:bg-slate-100',
-                                    isOverdue
-                                      ? 'font-semibold text-red-600'
-                                      : isWaitingReview
-                                        ? 'text-blue-700'
-                                        : 'text-slate-600',
+                                    'inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg border px-2.5 text-xs font-semibold shadow-2xs transition-colors',
+                                    STATUS_STYLE[item.status],
                                   )}
                                 >
-                                  <Calendar className="h-3.5 w-3.5 text-slate-400" />
-                                  {deadline ? (
-                                    <>
-                                      Due {formatDateShort(deadline)}
-                                      {!ownDeadline && (
-                                        <span className="text-slate-400">(project)</span>
-                                      )}
-                                      {isWaitingReview ? (
-                                        <span className="font-medium text-blue-600">
-                                          · in review
-                                        </span>
-                                      ) : remaining != null ? (
-                                        <span
-                                          className={cn(
-                                            isOverdue
-                                              ? 'text-red-600'
-                                              : remaining <= 7
-                                                ? 'font-medium text-amber-700'
-                                                : 'text-slate-400',
-                                          )}
-                                        >
-                                          · {deadlineLabel(remaining)}
-                                        </span>
-                                      ) : null}
-                                    </>
-                                  ) : (
-                                    <span className="text-slate-400">Set due date</span>
-                                  )}
+                                  <span>{item.status}</span>
+                                  <ChevronDown className="h-3 w-3 opacity-70" />
                                 </button>
                               </PopoverTrigger>
-                              <PopoverContent align="start" className="w-64 p-3">
-                                <div className="space-y-2.5">
-                                  <div className="flex items-center justify-between">
-                                    <span className="text-xs font-semibold text-slate-800">
-                                      Deliverable deadline
-                                    </span>
-                                    {ownDeadline && (
-                                      <button
-                                        type="button"
-                                        disabled={isPending}
-                                        onClick={() => handleSaveInlineDate(item.id, null)}
-                                        className="inline-flex cursor-pointer items-center gap-1 text-[11px] font-medium text-slate-500 hover:text-slate-900"
-                                      >
-                                        <RotateCcw className="h-3 w-3" />
-                                        Inherit project
-                                      </button>
-                                    )}
-                                  </div>
-                                  <input
-                                    type="date"
-                                    value={inlineDateVal}
-                                    onChange={e => setInlineDateVal(e.target.value)}
-                                    className="w-full rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-900 focus:border-[var(--brand)] focus:outline-none"
-                                  />
-                                  <div className="flex justify-end">
-                                    <Button
-                                      size="sm"
-                                      disabled={isPending}
-                                      onClick={() =>
-                                        handleSaveInlineDate(
-                                          item.id,
-                                          inlineDateVal.trim() ? inlineDateVal.trim() : null,
-                                        )
-                                      }
-                                      className="h-7 bg-[var(--brand)] px-2.5 text-xs text-white hover:bg-[var(--brand-hover)]"
+                              <PopoverContent align="end" className="w-44 p-1.5">
+                                <div className="space-y-0.5">
+                                  {STATUS_OPTIONS.map(opt => (
+                                    <button
+                                      key={opt.value}
+                                      type="button"
+                                      onClick={() => handleStatusPick(item, opt.value)}
+                                      className={cn(
+                                        'flex w-full cursor-pointer items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-xs font-medium transition-colors',
+                                        item.status === opt.value
+                                          ? 'bg-slate-100 font-semibold text-slate-900'
+                                          : 'text-slate-700 hover:bg-slate-50',
+                                      )}
                                     >
-                                      Save
-                                    </Button>
-                                  </div>
+                                      <span
+                                        className={cn('h-2 w-2 rounded-full', opt.dot)}
+                                        aria-hidden
+                                      />
+                                      <span>{opt.label}</span>
+                                    </button>
+                                  ))}
                                 </div>
                               </PopoverContent>
                             </Popover>
 
-                            {item.delivered_at && (
-                              <span className="inline-flex items-center gap-1 text-slate-500">
-                                <Send className="h-3 w-3 text-slate-400" />
-                                Delivered {formatDateShort(item.delivered_at)}
-                              </span>
-                            )}
+                            <button
+                              type="button"
+                              onClick={() => startEdit(item)}
+                              title="Edit deliverable"
+                              className="inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-lg border border-slate-300/80 bg-white text-slate-600 shadow-2xs transition-colors hover:border-[var(--brand-border)] hover:bg-[var(--brand-soft)] hover:text-[color:var(--brand-ink)]"
+                            >
+                              <Pencil className="h-3.5 w-3.5" />
+                            </button>
 
-                            {item.status === 'Done' && (
-                              <span className="inline-flex items-center gap-1 font-semibold text-emerald-700">
-                                <CheckCircle2 className="h-3.5 w-3.5" />
-                                Done
-                              </span>
-                            )}
+                            <button
+                              type="button"
+                              onClick={() => handleDelete(item.id, item.title)}
+                              title="Delete deliverable"
+                              className="inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-lg border border-slate-300/80 bg-white text-slate-400 shadow-2xs transition-colors hover:border-red-200 hover:bg-red-50 hover:text-red-600"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </button>
                           </div>
-
-                          {item.notes && (
-                            <p className="mt-1.5 text-xs text-slate-500">{item.notes}</p>
-                          )}
                         </div>
 
-                        {/* Right actions: status popover + reorder + edit + delete */}
-                        <div className="flex shrink-0 items-center gap-1">
-                          <Popover
-                            open={openStatusId === item.id}
-                            onOpenChange={open => setOpenStatusId(open ? item.id : null)}
-                          >
-                            <PopoverTrigger asChild>
-                              <button
-                                type="button"
-                                disabled={isPending}
-                                className={cn(
-                                  'inline-flex h-7 cursor-pointer items-center gap-1.5 rounded-lg border px-2.5 text-xs font-semibold transition-colors',
-                                  STATUS_STYLE[item.status],
-                                )}
-                              >
-                                <span>{item.status}</span>
-                                <ChevronDown className="h-3 w-3 opacity-70" />
-                              </button>
-                            </PopoverTrigger>
-                            <PopoverContent align="end" className="w-44 p-1.5">
-                              <div className="space-y-0.5">
-                                {STATUS_OPTIONS.map(opt => (
-                                  <button
-                                    key={opt.value}
-                                    type="button"
-                                    onClick={() => handleStatusPick(item, opt.value)}
-                                    className={cn(
-                                      'flex w-full cursor-pointer items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-xs font-medium transition-colors',
-                                      item.status === opt.value
-                                        ? 'bg-slate-100 font-semibold text-slate-900'
-                                        : 'text-slate-700 hover:bg-slate-50',
-                                    )}
-                                  >
-                                    <span
-                                      className={cn('h-2 w-2 rounded-full', opt.dot)}
-                                      aria-hidden
-                                    />
-                                    <span>{opt.label}</span>
-                                  </button>
-                                ))}
-                              </div>
-                            </PopoverContent>
-                          </Popover>
-
-                          {!filterMine && deliverables.length > 1 && (
-                            <>
-                              <button
-                                type="button"
-                                disabled={isPending || fullIdx <= 0}
-                                onClick={() => handleMove(item.id, 'up')}
-                                title="Move up"
-                                className="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-400 transition-colors hover:bg-slate-50 hover:text-slate-700 disabled:cursor-not-allowed disabled:opacity-35"
-                              >
-                                <ArrowUp className="h-3.5 w-3.5" />
-                              </button>
-                              <button
-                                type="button"
-                                disabled={isPending || fullIdx >= deliverables.length - 1}
-                                onClick={() => handleMove(item.id, 'down')}
-                                title="Move down"
-                                className="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-400 transition-colors hover:bg-slate-50 hover:text-slate-700 disabled:cursor-not-allowed disabled:opacity-35"
-                              >
-                                <ArrowDown className="h-3.5 w-3.5" />
-                              </button>
-                            </>
-                          )}
-
-                          <button
-                            type="button"
-                            onClick={() => startEdit(item)}
-                            title="Edit deliverable"
-                            className="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-500 transition-colors hover:border-[var(--brand-border)] hover:bg-[var(--brand-soft)] hover:text-[color:var(--brand-ink)]"
-                          >
-                            <Pencil className="h-3.5 w-3.5" />
-                          </button>
-
-                          <button
-                            type="button"
-                            onClick={() => handleDelete(item.id, item.title)}
-                            title="Delete deliverable"
-                            className="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-400 transition-colors hover:border-red-200 hover:bg-red-50 hover:text-red-600"
-                          >
-                            <Trash2 className="h-3.5 w-3.5" />
-                          </button>
-                        </div>
+                        {/* Client revision callout */}
+                        {hasRevision && (
+                          <div className="mt-3 flex items-start gap-2.5 rounded-lg border border-amber-200 bg-amber-50/90 px-3 py-2 text-xs text-amber-950">
+                            <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-600" />
+                            <div className="min-w-0 flex-1">
+                              <p className="font-semibold">
+                                Revision requested
+                                {item.revision_author_name
+                                  ? ` by ${item.revision_author_name}`
+                                  : ''}
+                              </p>
+                              <p className="mt-0.5 whitespace-pre-wrap text-amber-900">
+                                {item.revision_notes}
+                              </p>
+                            </div>
+                          </div>
+                        )}
                       </div>
-
-                      {/* Client revision callout */}
-                      {hasRevision && (
-                        <div className="mt-3 flex items-start gap-2.5 rounded-lg border border-amber-200 bg-amber-50/90 px-3 py-2 text-xs text-amber-950">
-                          <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-600" />
-                          <div className="min-w-0 flex-1">
-                            <p className="font-semibold">
-                              Revision requested
-                              {item.revision_author_name
-                                ? ` by ${item.revision_author_name}`
-                                : ''}
-                            </p>
-                            <p className="mt-0.5 whitespace-pre-wrap text-amber-900">
-                              {item.revision_notes}
-                            </p>
-                          </div>
-                        </div>
-                      )}
                     </div>
                   );
                 })}
