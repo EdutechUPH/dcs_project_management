@@ -122,6 +122,7 @@ Both live in `db_schema_ontime_delivery.sql` and are triggers rather than applic
 - **`stamp_video_completed_at`** (`db_schema_video_completed_at.sql`) sets `videos.completed_at` on the first transition into `Done` (backfilled from `video_feedback_log` `'Approved'`), enabling accurate Activity Period reporting even when editors mark `Done` directly in the edit form.
 - **`stamp_deliverable_dates`** (`db_schema_project_deliverables.sql`) stamps `delivered_at` and `completed_at` on `project_deliverables` transitions.
 - **`log_project_due_date_change`** / **`log_video_due_date_change`** write `due_date_changes`. There is deliberately **no INSERT policy** on that table — rows come only from the `SECURITY DEFINER` triggers.
+- **`log_video_status_history`** / **`log_deliverable_status_history`** (`db_schema_item_status_history.sql`, optional) write `item_status_history` on `INSERT` and `UPDATE OF status` for exact per-item stage timelines; legacy items gracefully fall back to `created_at`, `delivered_at`, feedback logs, `completed_at`, and `due_date`.
 
 Videos that reached Review before these triggers existed keep `delivered_at = NULL` **forever**. They are reported as *not tracked*, never as on time. Delivery dates begin from July 2026.
 
@@ -166,7 +167,8 @@ src/
 │   ├── projects/
 │   │   ├── [id]/             the main working screen (rebuilt on shared form primitives)
 │   │   ├── new/              adaptive intake form (category + services + smart roles)
-│   │   └── data-table/       the shared project table (DataTable + columns + ExpandedRow)
+│   │   ├── data-table/       the shared project table (DataTable + columns + ExpandedRow)
+│   │   └── timeline/         on-demand Gantt Timeline view (`?view=timeline`, 2-pane split + stage breakdown)
 │   ├── admin/                master data + user approval (rebuilt on shared form primitives)
 │   ├── feedback/[slug]/      PUBLIC — the lecturer's survey, service-role client
 │   ├── quality/              Quality & Peer Review: SOP guidelines + semesterly blind peer-review workflow

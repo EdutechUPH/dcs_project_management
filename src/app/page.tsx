@@ -17,7 +17,9 @@ import { DashboardStats } from './DashboardStats';
 import { Pagination } from '@/components/Pagination';
 import { PageHeader } from '@/components/PageHeader';
 import { FilterStatusProvider, StaleBanner, StaleContent } from '@/components/insight/FilterStatus';
-import StatusTabsClient from './StatusTabsClient';
+import StatusTabsClient, { type ProjectsViewMode } from './StatusTabsClient';
+import ProjectsTimeline from './projects/timeline/ProjectsTimeline';
+import { loadTimelineProjects } from './projects/timeline/loadTimelineProjects';
 import { Plus } from 'lucide-react';
 import {
   CATEGORY_FILTER_OPTIONS,
@@ -84,6 +86,7 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
   // explicit filter/tab/page stays on the full Dashboard.
   const hasExplicitDashboardIntent =
     resolvedSearchParams.all === '1' ||
+    resolvedSearchParams.view !== undefined ||
     resolvedSearchParams.status !== undefined ||
     resolvedSearchParams.page !== undefined ||
     resolvedSearchParams.query !== undefined ||
@@ -112,6 +115,9 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
   const itemsPerPage = 10;
   const from = (currentPage - 1) * itemsPerPage;
   const to = from + itemsPerPage - 1;
+
+  // View Mode Logic (Normal Table view is ALWAYS the default; Timeline loads on demand)
+  const viewMode: ProjectsViewMode = resolvedSearchParams.view === 'timeline' ? 'timeline' : 'table';
 
   // Status Filter Logic (Default to 'ongoing')
   const statusFilter = resolvedSearchParams.status || 'ongoing';
@@ -439,28 +445,56 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
     validProjectIds = globalIncomplete.map(p => p.id);
   }
 
-  // The stat cards deliberately do NOT filter this table. Clicking one used to hide every
-  // other project, which is the opposite of what a dashboard is for: the list is the work,
-  // and a summary tile should not be able to take most of it away. The cards summarise;
-  // the tabs and the filter bar are what narrow.
-  // Skip the paginated round trip entirely when no projects match the active tab/filters.
-  const { data: projects, error, count } = validProjectIds.length > 0
-    ? await query
-      .in('id', validProjectIds)
-      .order('due_date', { ascending: true })
-      .range(from, to)
-    : { data: [], error: null, count: 0 };
+  // Branch strictly by view mode: the default Table view runs zero timeline queries,
+  // while Timeline loads all matching projects + stage/deadline history on demand.
+  let tableRows: Project[] = [];
+  let totalPages = 0;
+  let filteredCount = 0;
+  let timelineData: Awaited<ReturnType<typeof loadTimelineProjects>> | null = null;
 
-  const totalPages = Math.ceil((count || 0) / itemsPerPage);
+  if (viewMode === 'timeline') {
+    const profileNamesById = new Map<string, string>(
+      (profiles ?? []).map(pr => [String(pr.id), pr.full_name || '']),
+    );
+    timelineData = await loadTimelineProjects(supabase, {
+      validProjectIds,
+      searchQuery: resolvedSearchParams.query,
+      facultyIds,
+      termIds,
+      scopingToYear,
+      yearScope,
+      profileNamesById,
+    });
+    filteredCount = timelineData.projects.length;
+  } else {
+    // The stat cards deliberately do NOT filter this table. Clicking one used to hide every
+    // other project, which is the opposite of what a dashboard is for: the list is the work,
+    // and a summary tile should not be able to take most of it away. The cards summarise;
+    // the tabs and the filter bar are what narrow.
+    // Skip the paginated round trip entirely when no projects match the active tab/filters.
+    const { data: projects, error, count } = validProjectIds.length > 0
+      ? await query
+        .in('id', validProjectIds)
+        .order('due_date', { ascending: true })
+        .range(from, to)
+      : { data: [], error: null, count: 0 };
 
+    if (error) {
+      console.error('Dashboard fetch error:', error);
+      return <p>Error fetching projects: {error.message}</p>;
+    }
 
-  // Tag the rows the table will render, so a project for a term outside the active year
-  // explains itself in place rather than looking like a stray.
-  const tableRows = ((projects ?? []) as Project[]).map(p => ({
-    ...p,
-    project_deliverables: deliverablesByProject.get(p.id) as Project['project_deliverables'],
-    outOfYearTerm: scopingToYear ? outOfYearTerm({ term_id: p.term_id }, yearScope) : null,
-  }));
+    totalPages = Math.ceil((count || 0) / itemsPerPage);
+    filteredCount = count ?? 0;
+
+    // Tag the rows the table will render, so a project for a term outside the active year
+    // explains itself in place rather than looking like a stray.
+    tableRows = ((projects ?? []) as Project[]).map(p => ({
+      ...p,
+      project_deliverables: deliverablesByProject.get(p.id) as Project['project_deliverables'],
+      outOfYearTerm: scopingToYear ? outOfYearTerm({ term_id: p.term_id }, yearScope) : null,
+    }));
+  }
 
   // Terms nest under their academic year in the dropdown, so picking a whole year is one
   // click on its heading rather than knowing which three codes belong to it. The active
@@ -475,11 +509,6 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
       groupOrder: year ? (year.is_active ? -1 : 1000 - Number(year.code)) : undefined,
     };
   });
-
-  if (error) {
-    console.error("Dashboard fetch error:", error);
-    return <p>Error fetching projects: {error.message}</p>;
-  }
 
   return (
     <FilterStatusProvider>
@@ -534,9 +563,10 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
           </div>
         </StaleContent>
 
-        {/* Unified Projects Workspace: status tabs + flush filter bar + table + pagination */}
+        {/* Unified Projects Workspace: status tabs + view switcher + flush filter bar + table/timeline */}
         <StatusTabsClient
           statusFilter={statusFilter}
+          viewMode={viewMode}
           counts={{
             ongoing: globalIncomplete.length,
             completed: globalComplete.length,
@@ -552,22 +582,32 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
               teamMembers={memberOptions(profiles)}
               lecturers={(lecturers ?? []).map(l => ({ value: String(l.id), label: l.name ?? '' }))}
               activeYearName={scopingToYear ? yearScope.active?.name ?? null : null}
-              filteredCount={count ?? 0}
+              filteredCount={filteredCount}
               totalCount={unfilteredTotals[statusFilter] ?? 0}
             />
           }
         >
           <StaleContent>
-            <DataTable embedded columns={columns} data={tableRows} />
-            {totalPages > 1 && (
-              <div className="border-t border-slate-100 bg-slate-50/40 px-4 py-3.5 sm:px-5">
-                <Pagination
-                  currentPage={currentPage}
-                  totalPages={totalPages}
-                  hasNextPage={currentPage < totalPages}
-                  hasPrevPage={currentPage > 1}
-                />
-              </div>
+            {viewMode === 'timeline' && timelineData ? (
+              <ProjectsTimeline
+                projects={timelineData.projects}
+                todayStr={timelineData.todayStr}
+                hasExactHistoryTable={timelineData.hasExactHistoryTable}
+              />
+            ) : (
+              <>
+                <DataTable embedded columns={columns} data={tableRows} />
+                {totalPages > 1 && (
+                  <div className="border-t border-slate-100 bg-slate-50/40 px-4 py-3.5 sm:px-5">
+                    <Pagination
+                      currentPage={currentPage}
+                      totalPages={totalPages}
+                      hasNextPage={currentPage < totalPages}
+                      hasPrevPage={currentPage > 1}
+                    />
+                  </div>
+                )}
+              </>
             )}
           </StaleContent>
         </StatusTabsClient>

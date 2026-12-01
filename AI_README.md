@@ -18,7 +18,7 @@ is right and `ARCHITECTURE.md` needs fixing.
 ## 2. Project Structure & Dashboards
 The application uses the Next.js App Router paradigm. Below are the primary dashboards and routes:
 
-- **`/` (Home/Landing):** Main dashboard displaying recent projects, quick stats, or landing content.
+- **`/` (Home/Landing):** Main dashboard displaying KPI stats, triage cards, and the Projects workspace with status tabs (`Ongoing`, `Completed`, `Pending`, `Cancelled`), multi-select filters, and a top-right `Table | Timeline` view switcher (defaulting to `Table`; `?view=timeline` lazy-loads the interactive 2-pane Gantt timeline with per-video/deliverable multi-stage breakdowns and `due_date_changes` shift overlays).
 - **`/admin`:** Master dashboards for administrative tasks. Sub-routes exist for managing:
   - Users (`/admin/users`) and approval processes.
   - Faculties (`/admin/faculties`), Prodi/Study Programs (`/admin/prodi`), and Lecturers (`/admin/lecturers`).

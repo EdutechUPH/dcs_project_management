@@ -1,0 +1,128 @@
+/* src/app/projects/timeline/timeline.css */
+
+.timeline-scroll::-webkit-scrollbar {
+  height: 10px;
+  width: 10px;
+}
+.timeline-scroll::-webkit-scrollbar-track {
+  background: #f8fafc;
+}
+.timeline-scroll::-webkit-scrollbar-thumb {
+  background: #cbd5e1;
+  border-radius: 999px;
+  border: 2px solid #f8fafc;
+}
+.timeline-scroll::-webkit-scrollbar-thumb:hover {
+  background: #94a3b8;
+}
+
+/* Soft, restrained dusty-rose diagonal hatching for past-due overruns */
+.overdue-hatch-soft {
+  background-color: #fff1f2;
+  background-image: repeating-linear-gradient(
+    -45deg,
+    rgba(225, 29, 72, 0.05),
+    rgba(225, 29, 72, 0.05) 6px,
+    rgba(225, 29, 72, 0.13) 6px,
+    rgba(225, 29, 72, 0.13) 12px
+  );
+}
+
+/* Lockstep accordion drawer for both Left Pane and Right Pane */
+.tl-split-drawer {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  transition:
+    grid-template-rows 300ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 210ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.tl-split-drawer.is-open {
+  grid-template-rows: 1fr;
+  opacity: 1;
+}
+.tl-split-drawer-inner {
+  overflow: hidden;
+}
+
+/* Parent bar morphing & hover polish */
+.tl-parent-wrap {
+  transition:
+    height 250ms cubic-bezier(0.22, 1, 0.36, 1),
+    transform 180ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.tl-parent-wrap:not(.is-split):hover {
+  transform: translateY(-1px);
+}
+.tl-parent-wrap .tl-split-hint {
+  opacity: 0;
+  transition: opacity 150ms ease;
+}
+.tl-parent-wrap:hover .tl-split-hint {
+  opacity: 1;
+}
+
+.tl-bracket-cap {
+  position: absolute;
+  top: 2px;
+  width: 2.5px;
+  height: 10px;
+  border-radius: 2px;
+  opacity: 0;
+  transform: scaleY(0);
+  transform-origin: top center;
+  transition:
+    opacity 180ms ease 40ms,
+    transform 220ms cubic-bezier(0.22, 1, 0.36, 1) 40ms;
+}
+.tl-parent-wrap.is-split .tl-bracket-cap {
+  opacity: 1;
+  transform: scaleY(1);
+}
+
+/* Child bar FLIP split/fuse choreography */
+.tl-child-bar {
+  transform-origin: left center;
+  will-change: transform, opacity;
+  transition:
+    transform 360ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 220ms cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 150ms ease;
+}
+.tl-child-bar.is-converged {
+  opacity: 0;
+  transform: translate(var(--dx, 0px), var(--dy, -18px)) scaleX(var(--sx, 1)) scaleY(0.6);
+}
+.tl-child-bar.is-expanded {
+  opacity: 1;
+  transform: translate(0px, 0px) scaleX(1) scaleY(1);
+}
+.tl-child-bar:hover {
+  box-shadow: 0 4px 12px -3px rgba(15, 23, 42, 0.14);
+  z-index: 22;
+}
+
+/* Calm stage segment interactions + spotlight */
+.tl-seg-slice {
+  transition: filter 140ms ease, opacity 180ms ease;
+}
+.tl-seg-slice:hover {
+  filter: brightness(0.95);
+}
+
+.tl-milestone-pin {
+  transition: transform 140ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.tl-milestone-pin:hover {
+  transform: translateX(-50%) scale(1.22);
+  z-index: 35;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tl-split-drawer,
+  .tl-parent-wrap,
+  .tl-bracket-cap,
+  .tl-child-bar {
+    transition-duration: 0.01ms !important;
+  }
+}
