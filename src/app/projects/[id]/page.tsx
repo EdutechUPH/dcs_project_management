@@ -683,7 +683,7 @@ export default async function ProjectDetailPage({
 
         {/* WORKSPACE 2-COLUMN BODY */}
         <div className="grid grid-cols-1 items-start gap-8 lg:grid-cols-12">
-          <div className="space-y-6 lg:col-span-8">
+          <div className="space-y-6 lg:col-span-8 [overflow-anchor:none]">
             <EditProjectDetails
               project={project as ProjectType}
               masterLists={masterLists}

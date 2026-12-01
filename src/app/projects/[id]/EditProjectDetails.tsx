@@ -121,7 +121,9 @@ export default function EditProjectDetails({
 
   const scrollCardIntoView = () => {
     requestAnimationFrame(() => {
-      sectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      requestAnimationFrame(() => {
+        sectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      });
     });
   };
   const [requesterValue, setRequesterValue] = useState(project.requester_name || '');
@@ -356,11 +358,11 @@ export default function EditProjectDetails({
 
   if (isEditing) {
     return (
-      <div
-        ref={sectionRef}
-        key="edit"
-        className="scroll-mt-6 animate-in fade-in-0 slide-in-from-top-1 duration-200"
-      >
+      <div ref={sectionRef} className="scroll-mt-6 [overflow-anchor:none]">
+        <div
+          key="edit"
+          className="animate-in fade-in-0 slide-in-from-top-1 duration-200"
+        >
         <FormSectionCard
           icon={<Pencil className="h-4.5 w-4.5" />}
           title="Edit Project Details"
@@ -1143,6 +1145,7 @@ export default function EditProjectDetails({
             }}
           />
         )}
+        </div>
       </div>
     );
   }
@@ -1157,11 +1160,11 @@ export default function EditProjectDetails({
     (categoryCfg.requireAcademicUnit && !project.requester_name);
 
   return (
-    <div
-      ref={sectionRef}
-      key="view"
-      className="scroll-mt-6 animate-in fade-in-0 slide-in-from-top-1 duration-200"
-    >
+    <div ref={sectionRef} className="scroll-mt-6 [overflow-anchor:none]">
+      <div
+        key="view"
+        className="animate-in fade-in-0 slide-in-from-top-1 duration-200"
+      >
       <FormSectionCard
         icon={<FileText className="h-4.5 w-4.5" />}
         title="Project Details"
@@ -1172,7 +1175,10 @@ export default function EditProjectDetails({
             {statusControl}
             <button
               type="button"
-              onClick={() => setIsEditing(true)}
+              onClick={() => {
+                setIsEditing(true);
+                scrollCardIntoView();
+              }}
               className={BRAND_GHOST_BUTTON_CLASS}
             >
               <Pencil className="h-3.5 w-3.5" />
@@ -1188,7 +1194,10 @@ export default function EditProjectDetails({
           </span>
           <button
             type="button"
-            onClick={() => setIsEditing(true)}
+            onClick={() => {
+              setIsEditing(true);
+              scrollCardIntoView();
+            }}
             className="shrink-0 cursor-pointer rounded-lg border border-amber-300 bg-white px-2.5 py-1 text-[11.5px] font-semibold text-amber-900 transition-colors hover:bg-amber-100/70"
           >
             Complete details
@@ -1382,6 +1391,7 @@ export default function EditProjectDetails({
         </div>
       )}
       </FormSectionCard>
+      </div>
     </div>
   );
 }
